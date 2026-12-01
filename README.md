@@ -76,3 +76,6 @@ Each task has an ⓘ button immediately before delete, opening the same view-fir
 
 
 Rich-text editors handle Tab/Shift+Tab as indent/outdent. Backspace at a collapsed list-item start outdents one level (or removes the top-level marker), and at an indented paragraph start removes one indentation level. Backspace inside text, selected text, modified shortcuts and IME retain native behavior. Paragraph indentation is normalized as nested blockquotes with a shared 24px step. Native editing commands preserve text undo.
+
+
+Access-only editors are included in the login directory (dist/auth.js) and granted board membership in tracker_members. They are intentionally absent from the planning team (dist/app.js), so they cannot be assigned workload or affect capacity. tests/access-only-auth.test.cjs verifies this distinction.
