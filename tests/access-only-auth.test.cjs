@@ -14,7 +14,7 @@ test('Access-only editor appears in login and passes membership authorization',a
 test('Access-only editor is absent from the 12-person workload and assignment picker',()=>{
  const dom=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{url:'http://localhost',runScripts:'outside-only'}),w=dom.window;try{
  w.TRACKER_CLOUD={boardId:'test'};w.ResizeObserver=class{observe(){}};w.TextEncoder=TextEncoder;w.structuredClone=structuredClone;
- for(const file of ['sync-core.js','product-info.js','app.js'])w.eval(fs.readFileSync('dist/'+file,'utf8'));
+ for(const file of ['sync-core.js','product-info.js','priorities.js','app.js'])w.eval(fs.readFileSync('dist/'+file,'utf8'));
  const d=w.document;assert.equal(d.getElementById('teamCount').textContent,'12 человек');assert.ok(!d.getElementById('people').textContent.includes('Табухов'));d.getElementById('addPerson').click();assert.ok(!d.getElementById('personOptions').textContent.includes('Табухов'));
  }finally{dom.window.close();}
 });

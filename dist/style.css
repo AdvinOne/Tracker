@@ -325,3 +325,28 @@ body.reordering-task,body.reordering-task *{cursor:grabbing!important;user-selec
 
 /* One consistent indentation step, also after save and paste. */
 .rich-editor blockquote{margin:0 0 8px 24px!important;padding:0;border:0;color:inherit;font:inherit}
+
+/* Shared task priorities; filters stay outside the product toolbar. */
+.overview-heading{justify-content:space-between;gap:12px;flex-wrap:wrap}
+.priority-filters{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-left:auto}
+.priority-filter{border:1px solid #dce5d5;border-radius:4px;padding:4px 8px;background:#fff;color:#77866f;font-size:10px;white-space:nowrap;line-height:1.2}
+.priority-filter[aria-pressed="true"]{background:#eff5e9;border-color:#bdcfb1;color:#465b3e}
+.priority-filter[aria-pressed="false"]{opacity:.55;text-decoration:line-through}
+.task-info{grid-template-columns:minmax(0,1fr) 22px 20px 24px}
+.task-priority-button{grid-column:2;grid-row:1 / 3;align-self:center;width:22px;height:21px;border:1px solid #dfe5db;border-radius:4px;padding:0;font-size:10px;font-weight:600;line-height:1;background:#f7f9f4;color:#7b8773;cursor:pointer}
+.task-info-button{grid-column:3}.delete-task{grid-column:4}
+.task-priority-button[data-priority="M"],.priority-letter[data-priority="M"]{color:#a54e3b;background:#fbefeb;border-color:#e7c8bd}
+.task-priority-button[data-priority="S"],.priority-letter[data-priority="S"]{color:#936a20;background:#fbf5e8;border-color:#e5d5b2}
+.task-priority-button[data-priority="C"],.priority-letter[data-priority="C"]{color:#4b73a0;background:#eef4fb;border-color:#c9d8e8}
+.task-priority-button[data-priority="W"],.priority-letter[data-priority="W"]{color:#77806f;background:#f2f3f0;border-color:#dce0d7}
+.task-priority-button:hover{filter:brightness(.96)}
+.priority-picker{position:fixed;inset:auto;margin:0;width:230px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;z-index:100;padding:5px;border:1px solid #dfe5d9;border-radius:7px;background:#fff;color:#293d2e;box-shadow:0 8px 25px #25372625}
+.priority-picker::backdrop{background:transparent}
+.priority-option{width:100%;display:flex;gap:10px;align-items:center;border:0;border-radius:4px;padding:8px 7px;background:transparent;color:#293d2e;text-align:left;font-size:12px;min-height:36px}
+.priority-option:hover,.priority-option:focus-visible{background:#f1f5ec}
+.priority-option small{margin-top:3px;color:#7b8773;font-size:10px}
+.priority-letter{display:grid;place-items:center;width:22px;height:22px;flex:none;border:1px solid #dfe5db;border-radius:4px;color:#7b8773;font-size:11px;font-weight:600;background:#f7f9f4}
+.priority-check{margin-left:auto;color:#527a45;font-size:12px}
+.no-matching-tasks{padding:30px 12px;color:#87947f;font-size:12px;text-align:center}
+.year-controls{gap:0;padding:1px}.year-controls button{width:26px;padding:1px 5px}
+@media(max-width:650px){.priority-filters{margin-left:0;width:100%}.priority-filter{padding:4px 7px}}

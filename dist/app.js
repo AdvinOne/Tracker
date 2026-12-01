@@ -13,6 +13,7 @@ let tasks=[],trash=[],activeTaskId=null;
 let selectedTaskIds=new Set(),selectionAnchor=null;
 let productColors=new Map(),productDetails=new Map(),hiddenProducts=new Set();
 let productFilterSignature='';
+let hiddenPriorities=new Set(),priorityPicker=null;
 try{
   const saved=JSON.parse(localStorage.getItem(key));
   if(saved&&Array.isArray(saved.tasks)){
@@ -21,6 +22,7 @@ try{
     activeTaskId=saved.activeTaskId;
     if(saved.productColors&&typeof saved.productColors==='object')productColors=new Map(Object.entries(saved.productColors).filter(([k,v])=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)));
     if(saved.productDetails&&typeof saved.productDetails==='object')productDetails=new Map(Object.entries(saved.productDetails));
+    if(Array.isArray(saved.hiddenPriorities))hiddenPriorities=new Set(saved.hiddenPriorities.filter(v=>['M','S','C','W',''].includes(v)));
     if(Array.isArray(saved.hiddenProducts))hiddenProducts=new Set(saved.hiddenProducts.filter(p=>typeof p==='string'));
   }else{const legacy=JSON.parse(localStorage.getItem('rhythm-task-v1'));tasks=[cleanTask(validTask(legacy)?{...legacy,id:'TASK-001'}:structuredClone(initial))]}
 }catch{tasks=[cleanTask(structuredClone(initial))]}
@@ -41,7 +43,7 @@ const months=['Январь','Февраль','Март','Апрель','Май'
 const short=['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
 function sprintText(i){return `${i%2?'16–'+new Date(year,Math.floor(i/2)+1,0).getDate():'1–15'} ${short[Math.floor(i/2)]} · С${i+1}`}
 function persist(){
-  try{localStorage.setItem(key,JSON.stringify({year,tasks,trash,activeTaskId,productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails),hiddenProducts:[...hiddenProducts]}))}catch{}
+  try{localStorage.setItem(key,JSON.stringify({year,tasks,trash,activeTaskId,productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails),hiddenProducts:[...hiddenProducts],hiddenPriorities:[...hiddenPriorities]}))}catch{}
   if(cloud&&!cloudApplying){
     const input=document.activeElement,row=input?.closest('[data-task-id]');
     cloud.actionKey=input?.dataset.infoField?`${productInfo.kind}:${productInfo.product}:${input.dataset.infoField}`:input?.dataset.field?`task:${row?.dataset.taskId}:${input.dataset.field}`:input?.dataset.kind?`allocation:${activeTaskId}:${input.closest('[data-person]')?.dataset.person}`:input?.dataset.productColor!==undefined?`color:${input.dataset.productColor}`:null;
@@ -63,7 +65,7 @@ function productColor(name){
   }
   return productColors.get(name);
 }
-function visibleTask(t){return !hiddenProducts.has(productKey(t))}
+function visibleTask(t){return !hiddenProducts.has(productKey(t))&&!hiddenPriorities.has(TrackerSyncCore.priorityKey(t))}
 function renderProductFilters(){
   const names=[...new Set(tasks.map(productKey))];
   const signature=JSON.stringify(names.map(name=>[name,hiddenProducts.has(name)]));
@@ -78,6 +80,13 @@ function renderProductFilters(){
   productFilterSignature=signature;
   $('productFilters').innerHTML=names.map(name=>`<div class="product-filter ${hiddenProducts.has(name)?'is-off':''}" style="--product-color:${productColor(name)}"><input type="color" class="product-color" data-product-color="${esc(name)}" value="${productColor(name)}" aria-label="Цвет продукта ${esc(name||'Без продукта')}" title="Цвет: ${esc(name||'Без продукта')}"><button class="product-toggle" data-product-toggle="${esc(name)}" aria-pressed="${!hiddenProducts.has(name)}" title="${esc(name||'Без продукта')}">${esc(name||'Без продукта')}</button></div>`).join('');
 }
+$('priorityFilters').innerHTML=TaskPriorityPicker.options.map(([code,label])=>`<button type="button" class="priority-filter" data-priority-filter="${code}" aria-pressed="${!hiddenPriorities.has(code)}" aria-label="${code?'Показать задачи '+label:'Показать задачи без приоритета'}">${label}</button>`).join('');
+$('priorityFilters').addEventListener('click',e=>{
+  const button=e.target.closest('[data-priority-filter]');if(!button)return;
+  const code=button.dataset.priorityFilter;
+  if(hiddenPriorities.has(code))hiddenPriorities.delete(code);else hiddenPriorities.add(code);
+  priorityPicker?.close();ensureVisibleSelection();$('personPicker').hidden=true;renderAllocations();persist();
+});
 function ensureVisibleSelection(){
   if(!tasks.some(t=>t.id===activeTaskId&&visibleTask(t)))activeTaskId=tasks.find(visibleTask)?.id??null;
 }
@@ -123,7 +132,6 @@ function renderSummary(loads){
 }
 function renderTimeline(){
   $('prev').disabled=base===0;$('next').disabled=base===24-visibleSprints;
-  $('period').textContent=`${months[base/2]} — ${months[base/2+5].toLowerCase()} ${year}`;
   $('months').innerHTML=Array.from({length:6},(_,i)=>`<div>${months[base/2+i]}</div>`).join('');
   $('sprints').innerHTML=Array.from({length:visibleSprints},(_,j)=>{const i=base+j;return `<div class="sprint-cell ${selected===i?'selected':''}" data-sprint="${i}"><b title="Спринт ${i+1}">С${i+1}</b><small>${sprintText(i).split(' ·')[0]}</small><span class="sprint-overload" hidden role="img" aria-label="Есть участники с загрузкой больше 100%"></span><div class="sprint-load" role="progressbar" aria-label="Загрузка команды" aria-valuemin="0" aria-valuemax="100"><i class="sprint-load-fill"></i></div></div>`}).join('');
   $('summarySprint').innerHTML=Array.from({length:24},(_,i)=>`<option value="${i}">${sprintText(i)}</option>`).join('');$('summarySprint').value=selected;
@@ -131,7 +139,7 @@ function renderTimeline(){
 }
 function renderRows(){
   tasks=TrackerSyncCore.groupProductTasks(tasks);
-  $('taskRows').innerHTML=tasks.map(t=>`<div class="task-row ${t.id===activeTaskId?'is-active':''}" data-task-id="${esc(t.id)}"><div class="task-info"><button class="task-reorder" aria-label="Изменить порядок задачи ${esc(t.name||'Без названия')}" title="Перетащить в пределах продукта · Alt + ↑/↓">⠿</button><input class="task-name" data-field="name" aria-label="Название задачи" maxlength="120" value="${esc(t.name)}"><div class="product-line"><span class="product-dot"></span><input data-field="product" aria-label="Продукт" placeholder="Продукт" maxlength="80" value="${esc(t.product)}"><span class="unassigned-label" hidden>Не назначено</span></div><button class="task-info-button" data-task-info aria-label="Информация о задаче: ${esc(t.name||'Без названия')}" title="Информация о задаче">ⓘ</button><button class="delete-task" data-delete aria-label="Удалить задачу ${esc(t.name||'Без названия')}" title="Удалить задачу">×</button></div><div class="track"><div class="grid">${Array.from({length:visibleSprints},(_,j)=>`<div class="${base+j===selected?'selected':''}"></div>`).join('')}</div><div class="task-bar" tabindex="0" role="slider" aria-label="Положение задачи ${esc(t.name||'Без названия')}"><div class="resize-handle left" data-edge="left"></div><div class="bar-content"><strong class="bar-name"></strong><span class="bar-unassigned" hidden title="Исполнитель не назначен" aria-label="Исполнитель не назначен">!</span><span class="bar-duration"></span></div><div class="resize-handle right" data-edge="right"></div></div><div class="empty-plan" hidden>В другом периоде</div></div></div>`).join('');
+  $('taskRows').innerHTML=tasks.map(t=>`<div class="task-row ${t.id===activeTaskId?'is-active':''}" data-task-id="${esc(t.id)}"><div class="task-info"><button class="task-reorder" aria-label="Изменить порядок задачи ${esc(t.name||'Без названия')}" title="Перетащить в пределах продукта · Alt + ↑/↓">⠿</button><input class="task-name" data-field="name" aria-label="Название задачи" maxlength="120" value="${esc(t.name)}"><div class="product-line"><span class="product-dot"></span><input data-field="product" aria-label="Продукт" placeholder="Продукт" maxlength="80" value="${esc(t.product)}"><span class="unassigned-label" hidden>Не назначено</span></div><button class="task-priority-button" data-task-priority aria-label="Выбрать приоритет задачи ${esc(t.name||'Без названия')}" aria-haspopup="menu" aria-expanded="false" aria-controls="priorityPicker">—</button><button class="task-info-button" data-task-info aria-label="Информация о задаче: ${esc(t.name||'Без названия')}" title="Информация о задаче">ⓘ</button><button class="delete-task" data-delete aria-label="Удалить задачу ${esc(t.name||'Без названия')}" title="Удалить задачу">×</button></div><div class="track"><div class="grid">${Array.from({length:visibleSprints},(_,j)=>`<div class="${base+j===selected?'selected':''}"></div>`).join('')}</div><div class="task-bar" tabindex="0" role="slider" aria-label="Положение задачи ${esc(t.name||'Без названия')}"><div class="resize-handle left" data-edge="left"></div><div class="bar-content"><strong class="bar-name"></strong><span class="bar-unassigned" hidden title="Исполнитель не назначен" aria-label="Исполнитель не назначен">!</span><span class="bar-duration"></span></div><div class="resize-handle right" data-edge="right"></div></div><div class="empty-plan" hidden>В другом периоде</div></div></div>`).join('');
   $('emptyTasks').hidden=tasks.length>0;
 
 }
@@ -147,7 +155,7 @@ function renderProductSummaries(){
   }
   const headers=new Map([...container.querySelectorAll('.product-summary')].map(row=>[row.dataset.productSummary,row]));
   const rows=new Map([...container.querySelectorAll('.task-row')].map(row=>[row.dataset.taskId,row]));
-  for(const summary of TrackerSyncCore.summarizeProducts(tasks)){
+  for(const summary of TrackerSyncCore.summarizeProducts(tasks.filter(visibleTask))){
     let row=headers.get(summary.product);
     if(!row){
       row=document.createElement('div');row.className='product-summary';row.dataset.productSummary=summary.product;
@@ -156,7 +164,7 @@ function renderProductSummaries(){
     headers.delete(summary.product);
     const first=rows.get(summary.firstTaskId);
     if(first&&first.previousElementSibling!==row)container.insertBefore(row,first);
-    row.hidden=hiddenProducts.has(summary.product);row.style.setProperty('--product-color',productColor(summary.product));
+    row.hidden=false;row.style.setProperty('--product-color',productColor(summary.product));
     const label=summary.product||'Без продукта';
     row.querySelector('.product-summary-name').textContent=label;
     const info=row.querySelector('.product-info-button');info.dataset.productInfo=summary.product;
@@ -177,12 +185,13 @@ function renderProductSummaries(){
 function renderDerived(){
   renderProductSummaries();
   const sprintLoads=calculateSprintLoads(tasks,team);
-  renderProductFilters();renderSummary(sprintLoads);renderSprintIndicators(sprintLoads);
+  renderProductFilters();renderPriorityFilters();renderSummary(sprintLoads);renderSprintIndicators(sprintLoads);
   const visibleIds=new Set(tasks.filter(visibleTask).map(t=>t.id));
   selectedTaskIds=new Set([...selectedTaskIds].filter(id=>visibleIds.has(id)));
   $('clearTaskSelection').hidden=selectedTaskIds.size<2;
   $('clearTaskSelection').textContent=`Выбрано: ${selectedTaskIds.size} ×`;
   $('emptyTasks').hidden=tasks.length>0;
+  $('noMatchingTasks').hidden=!tasks.length||visibleIds.size>0;
 
   for(const row of $('taskRows').children){
     const t=tasks.find(t=>t.id===row.dataset.taskId);if(!t)continue;
@@ -200,9 +209,14 @@ function renderDerived(){
     bar.setAttribute('aria-label',`Положение задачи ${t.name||'Без названия'}${unassigned?' — исполнитель не назначен':''}`);
     bar.title=unassigned?'Исполнитель не назначен':'';
     bar.setAttribute('aria-valuemin','1');bar.setAttribute('aria-valuemax','24');bar.setAttribute('aria-valuenow',t.start+1);bar.setAttribute('aria-valuetext',`Спринты ${t.start+1}–${t.end+1}`);
+    const priority=TrackerSyncCore.priorityKey(t),priorityButton=row.querySelector('[data-task-priority]');
+    priorityButton.textContent=priority||'—';priorityButton.dataset.priority=priority;
+    const priorityName=TaskPriorityPicker.options.find(p=>p[0]===priority)[1];
+    priorityButton.setAttribute('aria-label',`Приоритет задачи ${t.name||'Без названия'}: ${priorityName}`);priorityButton.title=priorityName;
     row.querySelector('[data-task-info]').setAttribute('aria-label',`Информация о задаче: ${t.name||'Без названия'}`);
     row.querySelector('[data-delete]').setAttribute('aria-label',`Удалить задачу ${t.name||'Без названия'}`);
   }
+  priorityPicker?.refresh();
   $('selectedTaskName').textContent=currentTask()?.name||'Без названия';
   document.querySelector('.detail-panel').hidden=!currentTask();
 }
@@ -231,7 +245,7 @@ $('clearTaskSelection').onclick=()=>{selectedTaskIds.clear();selectionAnchor=act
 // Modifiers select rows without starting a resize, reorder, or text selection.
 let selectionClickId=null;
 $('taskRows').addEventListener('pointerdown',e=>{
-  const row=e.target.closest('[data-task-id]');if(!row||e.button!==0||e.target.closest('[data-delete],[data-task-info]'))return;
+  const row=e.target.closest('[data-task-id]');if(!row||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority]'))return;
   if(e.target.matches('input')&&document.activeElement===e.target)return;
   selectForMove(row.dataset.taskId,e);
   if(e.shiftKey||e.ctrlKey||e.metaKey){
@@ -256,8 +270,8 @@ function deleteTask(id){
   $('personPicker').hidden=true;renderRows();renderAllocations();persist();
 }
 $('addTask').onclick=addTask;$('emptyTasks').onclick=addTask;
-$('taskRows').addEventListener('click',e=>{const row=e.target.closest('[data-task-id]');if(!row)return;if(e.target.closest('[data-task-info]'))return;if(e.target.closest('[data-delete]')){deleteTask(row.dataset.taskId);return;}selectTask(row.dataset.taskId)});
-$('taskRows').addEventListener('focusin',e=>{if(e.target.closest('[data-task-info]'))return;const row=e.target.closest('[data-task-id]');if(row)selectTask(row.dataset.taskId)});
+$('taskRows').addEventListener('click',e=>{const row=e.target.closest('[data-task-id]');if(!row)return;if(e.target.closest('[data-task-info],[data-task-priority]'))return;if(e.target.closest('[data-delete]')){deleteTask(row.dataset.taskId);return;}selectTask(row.dataset.taskId)});
+$('taskRows').addEventListener('focusin',e=>{if(e.target.closest('[data-task-info],[data-task-priority]'))return;const row=e.target.closest('[data-task-id]');if(row)selectTask(row.dataset.taskId)});
 $('taskRows').addEventListener('input',e=>{const field=e.target.dataset.field;if(!field)return;const t=tasks.find(t=>t.id===e.target.closest('[data-task-id]').dataset.taskId);t[field]=e.target.value;save()});
 $('taskRows').addEventListener('focusout',e=>{if(e.target.dataset.field==='product')setTimeout(()=>renderDerived(),0);});
 $('taskRows').addEventListener('change',e=>{
@@ -282,7 +296,7 @@ document.addEventListener('click',e=>{if(!e.target.closest('.add-person'))$('per
 $('summarySprint').onchange=e=>{selected=+e.target.value;base=Math.floor(selected/visibleSprints)*visibleSprints;renderTimeline()};
 $('sprints').onclick=e=>{const cell=e.target.closest('[data-sprint]');if(cell){selected=+cell.dataset.sprint;renderTimeline()}};
 function navigate(delta){base=Math.max(0,Math.min(24-visibleSprints,base+delta));selected=base;renderTimeline()}
-$('prev').onclick=()=>navigate(-visibleSprints);$('next').onclick=()=>navigate(visibleSprints);$('today').onclick=()=>{base=0;selected=0;renderTimeline()};
+$('prev').onclick=()=>navigate(-visibleSprints);$('next').onclick=()=>navigate(visibleSprints);
 let drag=null,rowDrag=null;
 function moveTaskWithinProduct(sourceId,targetId,after){
   const next=TrackerSyncCore.reorderProductTasks(tasks,sourceId,targetId,after);
@@ -328,7 +342,7 @@ function finishRowDrag(commit=false){
 }
 $('taskRows').addEventListener('pointerdown',e=>{
   const info=e.target.closest('.task-info');
-  if(!info||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-field="product"]'))return;
+  if(!info||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority],[data-field="product"]'))return;
   // A focused title keeps normal text editing and selection.
   const input=e.target.closest('.task-name');if(input&&document.activeElement===input)return;
   const row=info.closest('[data-task-id]');selectTask(row.dataset.taskId);
@@ -486,6 +500,7 @@ function syncStatus(status){
   const labels={loading:'● Подключение…',saving:'● Сохраняется…',saved:'● Сохранено в общей базе',offline:'● Нет сети — изменения на устройстве',retrying:'● Нет связи с базой — повторяем'};
   $('saveState').textContent=labels[status]||labels.loading;
   $('saveState').dataset.status=status;
+  $('saveState').hidden=status==='saved';
   productInfo.status(labels[status]||labels.loading);
   if(cloud?.ready&&!cloud.undoing)document.querySelector('main').inert=false;
 
@@ -519,11 +534,6 @@ function applyCloudPlan(plan){
   }finally{cloudApplying=false;}
   return true;
 }
-$('exportPlan').onclick=()=>{
-  const plan=canMigrate?localPlanBeforeCloud:{year,tasks,trash,productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails)};
-  const url=URL.createObjectURL(new Blob([JSON.stringify(plan,null,2)],{type:'application/json'}));
-  const a=document.createElement('a');a.href=url;a.download='tracker-2027-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-};
 $('migrateLocalPlan').onclick=()=>{
   if(!cloud?.ready)return;
   const merged=new Map(tasks.map(t=>[t.id,t]));
@@ -547,7 +557,7 @@ if(window.TRACKER_CLOUD&&window.SharedTracker){
     try{
       if(cloud?.pending.length){await cloud.flush();if(cloud.pending.length)throw new Error('Дождитесь сохранения изменений перед выходом.');}
       await window.trackerSignOut();
-    }catch(error){$('saveState').textContent=error.message;$('logoutButton').disabled=false;}
+    }catch(error){$('saveState').hidden=false;$('saveState').textContent=error.message;$('logoutButton').disabled=false;}
   };
 }else{
   $('saveState').textContent='Общая база не подключена';
@@ -591,3 +601,16 @@ $('taskRows').addEventListener('click',e=>{
   if(taskButton){const task=tasks.find(t=>t.id===taskButton.closest('[data-task-id]').dataset.taskId);if(task)productInfo.open(task.id,taskButton,{kind:'task',title:task.name||'Без названия'});}
 });
 window.addEventListener('tracker-auth-lost',()=>productInfo.close());
+
+function renderPriorityFilters(){
+  for(const button of $('priorityFilters').querySelectorAll('[data-priority-filter]'))button.setAttribute('aria-pressed',String(!hiddenPriorities.has(button.dataset.priorityFilter)));
+}
+
+priorityPicker=new TaskPriorityPicker({
+  read:id=>tasks.find(t=>t.id===id),visible:visibleTask,end:()=>cloud?.endAction(),
+  write:(id,value)=>{const task=tasks.find(t=>t.id===id);if(!task||TrackerSyncCore.priorityKey(task)===value)return;task.priority=value;ensureVisibleSelection();renderAllocations();persist();}
+});
+$('taskRows').addEventListener('click',e=>{
+  const button=e.target.closest('[data-task-priority]');if(button)priorityPicker.open(button.closest('[data-task-id]').dataset.taskId,button);
+});
+window.addEventListener('tracker-auth-lost',()=>priorityPicker.close());

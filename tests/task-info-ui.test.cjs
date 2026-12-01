@@ -9,7 +9,7 @@ w.ResizeObserver=class{observe(){}};w.TextEncoder=TextEncoder;w.structuredClone=
  w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
  const tasks=['a','b'].map(id=>({id,name:'Task '+id,product:'School',start:0,end:2,assignments:[]}));
  w.localStorage.setItem('rhythm-plan-2027-v2',JSON.stringify({tasks,trash:[],activeTaskId:'a',productColors:{School:'#739653'},productDetails:{School:{description:'Product description'}}}));
- for(const file of ['sync-core.js','product-info.js','app.js'])w.eval(fs.readFileSync('dist/'+file,'utf8'));
+ for(const file of ['sync-core.js','product-info.js','priorities.js','app.js'])w.eval(fs.readFileSync('dist/'+file,'utf8'));
  return {dom,w,d:w.document,plan:()=>JSON.parse(w.localStorage.getItem('rhythm-plan-2027-v2'))};
 }
 test('Task info opens without dragging/selecting, starts read-only and keeps task/product text separate',()=>{
