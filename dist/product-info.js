@@ -6,6 +6,10 @@
   function safeLink(value){
     try{const url=new URL(value.trim());return ['http:','https:','mailto:'].includes(url.protocol)?url.href:null;}catch{return null;}
   }
+  function imagePath(value){
+    const board=root.TRACKER_CLOUD?.boardId;
+    return typeof value==='string'&&typeof board==='string'&&value.startsWith(board+'/')&&/^[0-9a-f-]{36}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(webp|png)$/.test(value)?value:null;
+  }
   function rgb(value){
     const probe=document.createElement('span');probe.style.color=value;
     const color=probe.style.color,parts=color.match(/\d+(?:\.\d+)?/g);
@@ -23,6 +27,10 @@
     function copy(node,parent){
       if(node.nodeType===3){parent.append(document.createTextNode(node.data));return;}
       if(node.nodeType!==1||discard.has(node.tagName))return;
+      if(node.tagName==='IMG'){
+        const path=imagePath(node.getAttribute('data-tracker-image'));if(!path)return;
+        const img=document.createElement('img');img.dataset.trackerImage=path;img.alt=(node.getAttribute('alt')||'Картинка').slice(0,160);parent.append(img);return;
+      }
       let tag=node.tagName;
       if(/^H[1-3]$/.test(tag))tag='H3';else if(/^H[4-6]$/.test(tag))tag='H4';
       if(tag==='FONT')tag='SPAN';
@@ -61,24 +69,24 @@
       while(h.nextSibling&&(h.nextSibling.nodeType===3&&!h.nextSibling.textContent.trim()||['B','STRONG'].includes(h.nextSibling.nodeName)))h.append(h.nextSibling);
     }
     }
-    if(!out.textContent.trim()&&!out.querySelector('li'))return '';
+    if(!out.textContent.trim()&&!out.querySelector('li,img[data-tracker-image]'))return '';
     return out.innerHTML;
   }
   class ProductInfo{
     constructor(options){
-      this.options=options;this.editing=false;this.product=null;this.range=null;this.editor=null;this.last=new Map();
+      this.options=options;this.editing=false;this.product=null;this.range=null;this.editor=null;this.last=new Map();this.images=options.images||root.TrackerImages?.create();this.epoch=0;this.uploading=null;
       const dialog=document.createElement('dialog');this.dialog=dialog;dialog.className='product-info-dialog';
       dialog.setAttribute('aria-labelledby','productInfoTitle');
       dialog.setAttribute('closedby','closerequest');
       dialog.innerHTML=`<header class="product-info-heading"><h2 id="productInfoTitle"></h2><button type="button" class="product-info-edit" aria-pressed="false">Редактировать</button><button type="button" class="product-info-close" aria-label="Закрыть">×</button></header>
-        ${fields.map(([key,label])=>`<section class="product-info-field"><h3 id="info-${key}-label">${label}</h3><div class="rich-toolbar" role="toolbar" aria-label="Форматирование: ${label}"><select data-text-style aria-label="Стиль текста"><option value="p">Обычный текст</option><option value="h3">Заголовок инициативы</option><option value="h4">Подзаголовок</option><option value="note">Примечание</option></select><button type="button" data-command="bold" aria-label="Жирный" title="Жирный · Ctrl/⌘+B"><b>B</b></button><button type="button" data-command="italic" aria-label="Курсив" title="Курсив · Ctrl/⌘+I"><i>I</i></button><button type="button" data-command="strikeThrough" aria-label="Зачёркивание" title="Зачёркивание"><s>S</s></button><select data-text-color aria-label="Цвет текста"><option value="">Цвет текста</option>${Object.entries(palette.text).map(([key,color])=>`<option value="${color}" style="color:${color}">${({default:'Основной',muted:'Серый',red:'Красный',amber:'Охра',green:'Зелёный',blue:'Синий',purple:'Фиолетовый'})[key]}</option>`).join('')}</select><select data-text-highlight aria-label="Цвет выделения фона"><option value="">Фон текста</option>${Object.entries(palette.highlight).map(([key,color])=>`<option value="${color||'transparent'}">${({none:'Без выделения',yellow:'Жёлтый',green:'Зелёный',blue:'Голубой',pink:'Розовый'})[key]}</option>`).join('')}</select><button type="button" data-command="link" aria-label="Вставить ссылку" title="Ссылка · Ctrl/⌘+K">↗</button><button type="button" data-command="insertOrderedList" aria-label="Нумерованный список" title="Нумерованный список">1.</button><button type="button" data-command="insertUnorderedList" aria-label="Маркированный список" title="Маркированный список">•</button><button type="button" data-command="clear" aria-label="Очистить оформление" title="Очистить оформление">T×</button></div><div class="rich-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="info-${key}-label" data-info-field="${key}" spellcheck="true"></div></section>`).join('')}
-        <form class="product-link-form" hidden><label for="productLinkUrl">Ссылка</label><input id="productLinkUrl" type="url" placeholder="https://" required><button type="submit">Применить</button><button type="button" data-link-remove>Убрать</button><button type="button" data-link-cancel aria-label="Отмена ссылки">×</button><span class="product-link-error" role="alert"></span></form><footer class="product-info-footer"><span class="product-info-status" role="status"></span><span class="product-info-error" role="alert"></span></footer>`;
+        ${fields.map(([key,label])=>`<section class="product-info-field"><h3 id="info-${key}-label">${label}</h3><div class="rich-toolbar" role="toolbar" aria-label="Форматирование: ${label}"><select data-text-style aria-label="Стиль текста"><option value="p">Обычный текст</option><option value="h3">Заголовок инициативы</option><option value="h4">Подзаголовок</option><option value="note">Примечание</option></select><button type="button" data-command="bold" aria-label="Жирный" title="Жирный · Ctrl/⌘+B"><b>B</b></button><button type="button" data-command="italic" aria-label="Курсив" title="Курсив · Ctrl/⌘+I"><i>I</i></button><button type="button" data-command="strikeThrough" aria-label="Зачёркивание" title="Зачёркивание"><s>S</s></button><select data-text-color aria-label="Цвет текста"><option value="">Цвет текста</option>${Object.entries(palette.text).map(([key,color])=>`<option value="${color}" style="color:${color}">${({default:'Основной',muted:'Серый',red:'Красный',amber:'Охра',green:'Зелёный',blue:'Синий',purple:'Фиолетовый'})[key]}</option>`).join('')}</select><select data-text-highlight aria-label="Цвет выделения фона"><option value="">Фон текста</option>${Object.entries(palette.highlight).map(([key,color])=>`<option value="${color||'transparent'}">${({none:'Без выделения',yellow:'Жёлтый',green:'Зелёный',blue:'Голубой',pink:'Розовый'})[key]}</option>`).join('')}</select><button type="button" data-command="link" aria-label="Вставить ссылку" title="Ссылка · Ctrl/⌘+K">↗</button><button type="button" data-image-upload aria-label="Загрузить картинку" title="Загрузить картинку"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg></button><button type="button" data-command="insertOrderedList" aria-label="Нумерованный список" title="Нумерованный список">1.</button><button type="button" data-command="insertUnorderedList" aria-label="Маркированный список" title="Маркированный список">•</button><button type="button" data-command="clear" aria-label="Очистить оформление" title="Очистить оформление">T×</button></div><div class="rich-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="info-${key}-label" data-info-field="${key}" spellcheck="true"></div></section>`).join('')}
+        <input type="file" data-image-file accept="image/png,image/jpeg,image/webp" hidden><form class="product-link-form" hidden><label for="productLinkUrl">Ссылка</label><input id="productLinkUrl" type="url" placeholder="https://" required><button type="submit">Применить</button><button type="button" data-link-remove>Убрать</button><button type="button" data-link-cancel aria-label="Отмена ссылки">×</button><span class="product-link-error" role="alert"></span></form><footer class="product-info-footer"><span class="product-info-status" role="status"></span><span class="product-image-status" role="status"></span><span class="product-info-error" role="alert"></span></footer>`;
       document.body.append(dialog);
       this.editors=[...dialog.querySelectorAll('.rich-editor')];this.linkForm=dialog.querySelector('form');this.linkInput=dialog.querySelector('#productLinkUrl');
       dialog.querySelector('.product-info-close').onclick=()=>this.close();
       dialog.querySelector('.product-info-edit').onclick=()=>this.setEditing(!this.editing);
       dialog.addEventListener('cancel',()=>{this.hideLink();this.options.end();});
-      dialog.addEventListener('close',()=>{this.options.end();this.product=null;this.trigger?.focus();});
+      dialog.addEventListener('close',()=>{this.epoch++;clearInterval(this.imageTimer);this.options.end();this.product=null;this.trigger?.focus();});
       for(const editor of this.editors){
         editor.addEventListener('input',e=>{if(!e.isComposing)this.save(editor);});
         editor.addEventListener('compositionend',()=>this.save(editor));
@@ -111,10 +119,42 @@
           if(!select.hasAttribute('data-text-style'))select.value='';
         });
       });
+      this.fileInput=dialog.querySelector('[data-image-file]');
+      dialog.querySelectorAll('[data-image-upload]').forEach(button=>{
+        button.addEventListener('mousedown',e=>{e.preventDefault();this.remember();});
+        button.addEventListener('click',()=>{
+          if(!this.editing||this.uploading)return;
+          const editor=button.closest('section').querySelector('.rich-editor');this.restore(editor);this.remember();
+          const selection=getSelection();if(!selection.rangeCount||!editor.contains(selection.anchorNode))return;
+          this.imageContext={editor,range:selection.getRangeAt(0).cloneRange(),epoch:this.epoch};
+          this.fileInput.value='';this.fileInput.click();
+        });
+      });
+      this.fileInput.addEventListener('change',()=>{const context=this.imageContext,file=this.fileInput.files[0];this.imageContext=null;if(file&&context)this.insertImage(file,context);});
       document.addEventListener('selectionchange',()=>{if(dialog.open)this.remember();});
       this.linkForm.onsubmit=e=>{e.preventDefault();const href=safeLink(this.linkInput.value);if(!href){dialog.querySelector('.product-link-error').textContent='Укажите ссылку с https://, http:// или mailto:';return;}this.restore(this.editor);const selection=getSelection();if(selection.isCollapsed){const a=document.createElement('a');a.href=href;a.textContent=href;a.target='_blank';a.rel='noopener noreferrer';document.execCommand('insertHTML',false,a.outerHTML);}else document.execCommand('createLink',false,href);this.save(this.editor);this.hideLink();};
       this.linkForm.querySelector('[data-link-remove]').onclick=()=>{this.restore(this.editor);document.execCommand('unlink',false);this.save(this.editor);this.hideLink();};
       this.linkForm.querySelector('[data-link-cancel]').onclick=()=>{this.hideLink();this.restore(this.editor);};
+    }
+    async insertImage(file,context){
+      if(!this.editing||context.epoch!==this.epoch||this.uploading)return;
+      const {editor,range}=context;this.uploading=context;this.options.end();
+      this.dialog.querySelectorAll('[data-image-upload]').forEach(b=>b.disabled=true);
+      const status=this.dialog.querySelector('.product-image-status');status.textContent='Загрузка картинки…';
+      this.dialog.querySelector('.product-info-error').textContent='';
+      try{
+        if(!this.images)throw new Error('Загрузка картинок сейчас недоступна. Обновите страницу.');
+        const path=await this.images.upload(file);
+        if(context.epoch!==this.epoch||!this.editing||!this.dialog.open)return;
+        if(!editor.contains(range.commonAncestorContainer))throw new Error('Поставьте курсор в текст и загрузите картинку ещё раз.');
+        this.range=range;this.restore(editor);
+        const img=document.createElement('img');img.dataset.trackerImage=path;img.alt='Картинка';
+        document.execCommand('insertHTML',false,img.outerHTML+'<br>');
+        this.save(editor);this.remember();this.options.end();
+      }catch(error){if(context.epoch===this.epoch)this.dialog.querySelector('.product-info-error').textContent=error.message;}
+      finally{
+        this.uploading=null;status.textContent='';this.dialog.querySelectorAll('[data-image-upload]').forEach(b=>b.disabled=false);
+      }
     }
     handleIndentKey(editor,event){
       if(event.isComposing||event.ctrlKey||event.metaKey||event.altKey)return false;
@@ -167,20 +207,21 @@
       const value=sanitize(editor.innerHTML),field=editor.dataset.infoField;
       if(new TextEncoder().encode(JSON.stringify(value)).length>24000){this.dialog.querySelector('.product-info-error').textContent='Поле слишком длинное — сократите текст.';editor.innerHTML=this.last.get(field)||'';return;}
       this.dialog.querySelector('.product-info-error').textContent='';
-      this.last.set(field,value);this.options.write(this.product,field,value,this.kind);
+      this.last.set(field,value);this.options.write(this.product,field,value,this.kind);this.images?.hydrate(editor);
     }
     refresh(){
       if(this.product===null)return;
       const details=this.options.read(this.product,this.kind);
       for(const editor of this.editors){
-        if(this.editing&&(editor===document.activeElement||(!this.linkForm.hidden&&editor===this.editor)))continue;
+        if(this.editing&&(editor===document.activeElement||(!this.linkForm.hidden&&editor===this.editor)||(this.uploading?.editor===editor&&this.uploading.epoch===this.epoch)))continue;
         const value=sanitize(details[editor.dataset.infoField]||'');
-        if(editor.innerHTML!==value)editor.innerHTML=value;
+        if(sanitize(editor.innerHTML)!==value)editor.innerHTML=value;
+        this.images?.hydrate(editor);
         this.last.set(editor.dataset.infoField,value);
       }
     }
     setEditing(editing){
-      this.options.end();this.hideLink();this.range=null;
+      this.epoch++;this.options.end();this.hideLink();this.range=null;
       this.editing=editing;this.dialog.classList.toggle('is-view',!editing);
       const button=this.dialog.querySelector('.product-info-edit');
       button.textContent=editing?'Готово':'Редактировать';
@@ -198,10 +239,10 @@
     open(name,trigger,context={}){
       this.options.end();this.product=name;this.kind=context.kind||'product';this.trigger=trigger;this.range=null;this.hideLink();
       this.dialog.querySelector('h2').textContent=context.title??(name||'Без продукта');this.dialog.querySelector('.product-info-error').textContent='';
-      this.setEditing(false);this.status(document.getElementById('saveState').textContent);this.dialog.showModal();
+      this.setEditing(false);this.status(document.getElementById('saveState').textContent);this.dialog.showModal();clearInterval(this.imageTimer);this.imageTimer=setInterval(()=>{for(const editor of this.editors)this.images?.hydrate(editor);},20*60*1000);
     }
     status(value){this.dialog.querySelector('.product-info-status').textContent=value;}
     close(){this.hideLink();this.dialog.close();}
   }
-  root.ProductInfo=ProductInfo;root.TrackerRichText={sanitize,safeLink,palette};
+  root.ProductInfo=ProductInfo;root.TrackerRichText={sanitize,safeLink,palette,imagePath};
 })(globalThis);
