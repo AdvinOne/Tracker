@@ -354,6 +354,6 @@ body.reordering-task,body.reordering-task *{cursor:grabbing!important;user-selec
 /* Images occupy their own line; sizing and layout are never document formatting. */
 .rich-toolbar [data-image-upload]{display:inline-flex;align-items:center;justify-content:center}
 .rich-toolbar[hidden]{display:none}
-.rich-editor img[data-tracker-image]{display:block;float:none;clear:both;max-width:100%;height:auto;margin:12px 0;object-fit:contain}
+.rich-editor img[data-tracker-image]{display:block;float:none;clear:both;max-width:100%;height:auto;margin:12px 0;object-fit:contain;box-sizing:border-box;padding:12px;border:1px dashed #c5cec0;border-radius:8px;background:#fff}
 .rich-editor img[data-image-status="loading"],.rich-editor img[data-image-status="error"]{min-width:120px;min-height:36px;color:#78816f;font-size:12px;background:#f5f7f2}
 .product-image-status{color:#78816f;font-size:11px}
