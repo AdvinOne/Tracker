@@ -357,3 +357,9 @@ body.reordering-task,body.reordering-task *{cursor:grabbing!important;user-selec
 .rich-editor img[data-tracker-image]{display:block;float:none;clear:both;max-width:100%;height:auto;margin:12px 0;object-fit:contain;box-sizing:border-box;padding:12px;border:1px dashed #c5cec0;border-radius:8px;background:#fff}
 .rich-editor img[data-image-status="loading"],.rich-editor img[data-image-status="error"]{min-width:120px;min-height:36px;color:#78816f;font-size:12px;background:#f5f7f2}
 .product-image-status{color:#78816f;font-size:11px}
+
+
+.product-info-share{flex:none;display:grid;place-items:center;width:26px;height:26px;padding:4px;border:0;border-radius:4px;background:transparent;color:#75826e;cursor:pointer}
+.product-info-share:hover,.product-info-share:focus-visible{background:#f0f4eb;color:#344d29}
+.product-share-feedback{margin:4px 24px 0;color:#75826e;font-size:11px}
+.product-share-fallback{margin:6px 24px 0}.product-share-fallback input{width:100%;padding:7px;border:1px solid #dfe5d8;border-radius:4px;font-size:12px}

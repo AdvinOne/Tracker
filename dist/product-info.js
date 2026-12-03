@@ -78,15 +78,17 @@
       const dialog=document.createElement('dialog');this.dialog=dialog;dialog.className='product-info-dialog';
       dialog.setAttribute('aria-labelledby','productInfoTitle');
       dialog.setAttribute('closedby','closerequest');
-      dialog.innerHTML=`<header class="product-info-heading"><h2 id="productInfoTitle"></h2><button type="button" class="product-info-edit" aria-pressed="false">Редактировать</button><button type="button" class="product-info-close" aria-label="Закрыть">×</button></header>
+      dialog.innerHTML=`<header class="product-info-heading"><h2 id="productInfoTitle"></h2><button type="button" class="product-info-share" aria-label="Поделиться" title="Скопировать ссылку"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3m-4 4 4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></button><button type="button" class="product-info-edit" aria-pressed="false">Редактировать</button><button type="button" class="product-info-close" aria-label="Закрыть">×</button></header>
+        <div class="product-share-feedback" role="status" hidden></div><div class="product-share-fallback" hidden><input readonly aria-label="Ссылка на это окно"></div>
         ${fields.map(([key,label])=>`<section class="product-info-field"><h3 id="info-${key}-label">${label}</h3><div class="rich-toolbar" role="toolbar" aria-label="Форматирование: ${label}"><select data-text-style aria-label="Стиль текста"><option value="p">Обычный текст</option><option value="h3">Заголовок инициативы</option><option value="h4">Подзаголовок</option><option value="note">Примечание</option></select><button type="button" data-command="bold" aria-label="Жирный" title="Жирный · Ctrl/⌘+B"><b>B</b></button><button type="button" data-command="italic" aria-label="Курсив" title="Курсив · Ctrl/⌘+I"><i>I</i></button><button type="button" data-command="strikeThrough" aria-label="Зачёркивание" title="Зачёркивание"><s>S</s></button><select data-text-color aria-label="Цвет текста"><option value="">Цвет текста</option>${Object.entries(palette.text).map(([key,color])=>`<option value="${color}" style="color:${color}">${({default:'Основной',muted:'Серый',red:'Красный',amber:'Охра',green:'Зелёный',blue:'Синий',purple:'Фиолетовый'})[key]}</option>`).join('')}</select><select data-text-highlight aria-label="Цвет выделения фона"><option value="">Фон текста</option>${Object.entries(palette.highlight).map(([key,color])=>`<option value="${color||'transparent'}">${({none:'Без выделения',yellow:'Жёлтый',green:'Зелёный',blue:'Голубой',pink:'Розовый'})[key]}</option>`).join('')}</select><button type="button" data-command="link" aria-label="Вставить ссылку" title="Ссылка · Ctrl/⌘+K">↗</button><button type="button" data-image-upload aria-label="Загрузить картинку" title="Загрузить картинку"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg></button><button type="button" data-command="insertOrderedList" aria-label="Нумерованный список" title="Нумерованный список">1.</button><button type="button" data-command="insertUnorderedList" aria-label="Маркированный список" title="Маркированный список">•</button><button type="button" data-command="clear" aria-label="Очистить оформление" title="Очистить оформление">T×</button></div><div class="rich-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="info-${key}-label" data-info-field="${key}" spellcheck="true"></div></section>`).join('')}
         <input type="file" data-image-file accept="image/png,image/jpeg,image/webp" hidden><form class="product-link-form" hidden><label for="productLinkUrl">Ссылка</label><input id="productLinkUrl" type="url" placeholder="https://" required><button type="submit">Применить</button><button type="button" data-link-remove>Убрать</button><button type="button" data-link-cancel aria-label="Отмена ссылки">×</button><span class="product-link-error" role="alert"></span></form><footer class="product-info-footer"><span class="product-info-status" role="status"></span><span class="product-image-status" role="status"></span><span class="product-info-error" role="alert"></span></footer>`;
       document.body.append(dialog);
       this.editors=[...dialog.querySelectorAll('.rich-editor')];this.linkForm=dialog.querySelector('form');this.linkInput=dialog.querySelector('#productLinkUrl');
+      dialog.querySelector('.product-info-share').onclick=()=>this.share();
       dialog.querySelector('.product-info-close').onclick=()=>this.close();
       dialog.querySelector('.product-info-edit').onclick=()=>this.setEditing(!this.editing);
       dialog.addEventListener('cancel',()=>{this.hideLink();this.options.end();});
-      dialog.addEventListener('close',()=>{this.epoch++;clearInterval(this.imageTimer);this.options.end();this.product=null;this.trigger?.focus();});
+      dialog.addEventListener('close',()=>{this.epoch++;clearInterval(this.imageTimer);this.options.end();this.product=null;this.clearShare();this.options.closed?.();this.trigger?.focus();});
       for(const editor of this.editors){
         editor.addEventListener('input',e=>{if(!e.isComposing)this.save(editor);});
         editor.addEventListener('compositionend',()=>this.save(editor));
@@ -135,6 +137,25 @@
       this.linkForm.onsubmit=e=>{e.preventDefault();const href=safeLink(this.linkInput.value);if(!href){dialog.querySelector('.product-link-error').textContent='Укажите ссылку с https://, http:// или mailto:';return;}this.restore(this.editor);const selection=getSelection();if(selection.isCollapsed){const a=document.createElement('a');a.href=href;a.textContent=href;a.target='_blank';a.rel='noopener noreferrer';document.execCommand('insertHTML',false,a.outerHTML);}else document.execCommand('createLink',false,href);this.save(this.editor);this.hideLink();};
       this.linkForm.querySelector('[data-link-remove]').onclick=()=>{this.restore(this.editor);document.execCommand('unlink',false);this.save(this.editor);this.hideLink();};
       this.linkForm.querySelector('[data-link-cancel]').onclick=()=>{this.hideLink();this.restore(this.editor);};
+    }
+    shareUrl(){
+      const url=new URL(location.pathname,location.origin);
+      url.hash=new URLSearchParams({[this.kind==='task'?'task':'product']:this.product}).toString();
+      return url.href;
+    }
+    clearShare(){
+      clearTimeout(this.shareTimer);this.dialog.querySelector('.product-share-feedback').hidden=true;this.dialog.querySelector('.product-share-fallback').hidden=true;
+    }
+    async share(){
+      if(this.product===null)return;
+      this.options.end();const url=this.shareUrl(),epoch=this.epoch;
+      let copied=false;
+      try{await navigator.clipboard.writeText(url);copied=true;}catch{}
+      if(epoch!==this.epoch||!this.dialog.open)return;
+      this.clearShare();const feedback=this.dialog.querySelector('.product-share-feedback');feedback.hidden=false;
+      feedback.textContent=copied?'Ссылка скопирована':'Скопируйте ссылку:';
+      if(copied)this.shareTimer=setTimeout(()=>feedback.hidden=true,3000);
+      else{const box=this.dialog.querySelector('.product-share-fallback'),input=box.querySelector('input');box.hidden=false;input.value=url;input.focus();input.select();}
     }
     async insertImage(file,context){
       if(!this.editing||context.epoch!==this.epoch||this.uploading)return;
@@ -237,7 +258,7 @@
       if(editing)this.editors[0].focus();
     }
     open(name,trigger,context={}){
-      this.options.end();this.product=name;this.kind=context.kind||'product';this.trigger=trigger;this.range=null;this.hideLink();
+      this.options.end();this.clearShare();this.product=name;this.kind=context.kind||'product';this.trigger=trigger;this.range=null;this.hideLink();
       this.dialog.querySelector('h2').textContent=context.title??(name||'Без продукта');this.dialog.querySelector('.product-info-error').textContent='';
       this.setEditing(false);this.status(document.getElementById('saveState').textContent);this.dialog.showModal();clearInterval(this.imageTimer);this.imageTimer=setInterval(()=>{for(const editor of this.editors)this.images?.hydrate(editor);},20*60*1000);
     }

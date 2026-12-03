@@ -14,6 +14,7 @@ let selectedTaskIds=new Set(),selectionAnchor=null;
 let productColors=new Map(),productDetails=new Map(),hiddenProducts=new Set();
 let productFilterSignature='';
 let hiddenPriorities=new Set(),priorityPicker=null;
+let sharedRouteHandled=null;
 try{
   const saved=JSON.parse(localStorage.getItem(key));
   if(saved&&Array.isArray(saved.tasks)){
@@ -502,7 +503,7 @@ function syncStatus(status){
   $('saveState').dataset.status=status;
   $('saveState').hidden=status==='saved';
   productInfo.status(labels[status]||labels.loading);
-  if(cloud?.ready&&!cloud.undoing)document.querySelector('main').inert=false;
+  if(cloud?.ready&&!cloud.undoing){document.querySelector('main').inert=false;openSharedDetails();}
 
 }
 function applyCloudPlan(plan){
@@ -592,7 +593,12 @@ const productInfo=new ProductInfo({
     else productDetails.set(name,{...productDetails.get(name),[field]:value});
     persist();
   },
-  end:()=>cloud?.endAction()
+  end:()=>cloud?.endAction(),
+  closed:()=>{
+    if(!document.querySelector('main').hidden&&(new URLSearchParams(location.hash.slice(1)).has('task')||new URLSearchParams(location.hash.slice(1)).has('product'))){
+      history.replaceState(null,'',location.pathname+location.search);sharedRouteHandled=null;
+    }
+  }
 });
 $('taskRows').addEventListener('click',e=>{
   const button=e.target.closest('[data-product-info]');
@@ -614,3 +620,25 @@ $('taskRows').addEventListener('click',e=>{
   const button=e.target.closest('[data-task-priority]');if(button)priorityPicker.open(button.closest('[data-task-id]').dataset.taskId,button);
 });
 window.addEventListener('tracker-auth-lost',()=>priorityPicker.close());
+
+
+// A shared link selects a document only after authorized shared data has loaded.
+function openSharedDetails(){
+  if(document.querySelector('main').hidden||(window.SharedTracker&&!cloud?.ready))return;
+  const hash=location.hash;
+  if(!hash||hash===sharedRouteHandled)return;
+  sharedRouteHandled=hash;
+  const params=new URLSearchParams(hash.slice(1)),entries=[...params];
+  if(entries.length!==1||!['task','product'].includes(entries[0][0]))return;
+  const [kind,id]=entries[0];
+  if(kind==='task'){
+    const task=tasks.find(t=>t.id===id);
+    if(task){productInfo.open(id,null,{kind:'task',title:task.name||'Без названия'});return;}
+  }else if(tasks.some(t=>productKey(t)===id)||productDetails.has(id)||productColors.has(id)){
+    productInfo.open(id,null);return;
+  }
+  if(productInfo.dialog.open)productInfo.close();
+  showUndoNotice('Задача или продукт по этой ссылке больше недоступны.');
+}
+window.addEventListener('hashchange',()=>{sharedRouteHandled=null;openSharedDetails();});
+if(!window.SharedTracker)openSharedDetails();
