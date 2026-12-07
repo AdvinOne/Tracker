@@ -140,6 +140,7 @@
     }
     shareUrl(){
       const url=new URL(location.pathname,location.origin);
+      if(new URLSearchParams(location.search).get('mode')==='sprint')url.search='?mode=sprint';
       url.hash=new URLSearchParams({[this.kind==='task'?'task':'product']:this.product}).toString();
       return url.href;
     }

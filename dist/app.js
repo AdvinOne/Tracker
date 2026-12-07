@@ -2,14 +2,39 @@ const groups=[['PO','Product Owner'],['Тимлид','Тимлид'],['UX','Ди
 const team=[['sa','Сергей','Агапов','PO'],['ak','Алина','Козловцева','Тимлид'],['my','Мария','Юферова','UX'],['aa','Александра','Альбицкая','Арт'],['dg','Диляра','Голубятникова','Арт'],['fb','Федора','Бобкова','LX'],['ad','Алена','Должкова','LX'],['as','Анастасия','Скворцова','FE'],['al','Алексей','Литвинов','FE'],['ek','Евгений','Колосков','QA'],['sg','Сабина','Грачева','QA'],['au','Андрей','Устинов','ML']].map(([id,first,last,role],i)=>({id,first,last,role,color:['#e9eddc','#eee4df','#e2e9ee','#ece4ee','#f1e7d9','#e3ece7'][i%6]}));
 const $=id=>document.getElementById(id);
 const year=2027;
-const visibleSprints=12;
-const key='rhythm-plan-2027-v2';
+const isSprint=new URLSearchParams(location.search).get('mode')==='sprint';
+const totalSlots=isSprint?14:24,visibleSprints=isSprint?14:12,lastSlot=totalSlots-1;
+const key=isSprint?'rhythm-sprint-plan-v1':'rhythm-plan-2027-v2';
+const viewKey=name=>isSprint?name+'-sprint':name;
+const boardConfig=isSprint?{...TRACKER_CLOUD,scope:'sprint',entityTable:'tracker_sprint_entities',mutateRpc:'tracker_sprint_mutate',undoRpc:'tracker_sprint_undo'}:TRACKER_CLOUD;
+const dateISO=date=>date.toISOString().slice(0,10);
+function validSprintDate(value){
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+  const date=new Date(value+'T12:00:00Z');return Number.isFinite(+date)&&dateISO(date)===value&&value>='0001-01-01'&&value<='9999-12-18';
+}
+function defaultSprintStart(){
+  const now=new Date(),date=new Date(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate(),12));
+  date.setUTCDate(date.getUTCDate()-(date.getUTCDay()+6)%7);return dateISO(date);
+}
+let sprintStart=defaultSprintStart();
+if(isSprint)try{const stored=localStorage.getItem('rhythm-sprint-date-v1');if(validSprintDate(stored))sprintStart=stored;}catch{}
+function sprintDate(offset,start=sprintStart){const date=new Date(start+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+offset);return date;}
+const weekDays=['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
+function weekend(i){return isSprint&&[0,6].includes(sprintDate(i).getUTCDay())}
+function gridMarkup(){return Array.from({length:visibleSprints},(_,j)=>`<div class="${base+j===selected?'selected':''}${weekend(base+j)?' weekend':''}"></div>`).join('')}
+function groupTasks(list){return (isSprint?TrackerSyncCore.groupEpicTasks:TrackerSyncCore.groupProductTasks)(list)}
+
 let hadLocalPlan=false,hadCloudCache=false,hasPreCloudBackup=false;
-try{hadLocalPlan=!!(localStorage.getItem(key)||localStorage.getItem('rhythm-task-v1'));hadCloudCache=!!localStorage.getItem('rhythm-cloud-'+TRACKER_CLOUD.boardId)}catch{}
+try{if(!isSprint){hadLocalPlan=!!(localStorage.getItem(key)||localStorage.getItem('rhythm-task-v1'));hadCloudCache=!!localStorage.getItem('rhythm-cloud-'+TRACKER_CLOUD.boardId)}}catch{}
 const initial={id:'TASK-001',name:'Обновление личного кабинета',product:'Личный кабинет',start:0,end:1,assignments:[{id:'ek',pct:50},{id:'my',pct:90},{id:'aa',pct:30}]};
-function validTask(t){return t&&typeof t.name==='string'&&typeof t.product==='string'&&Number.isInteger(t.start)&&Number.isInteger(t.end)&&t.start>=0&&t.end>=t.start&&t.end<24&&Array.isArray(t.assignments)}
+function validTask(t){return t&&typeof t.name==='string'&&typeof t.product==='string'&&Number.isInteger(t.start)&&Number.isInteger(t.end)&&t.start>=0&&t.end>=t.start&&t.end<totalSlots&&Array.isArray(t.assignments)&&(!isSprint||(validSprintDate(t.sprintStart)&&typeof t.epic==='string'&&!!t.epic.trim()&&!!t.product.trim()))}
 function cleanTask(t){const seen=new Set();return {...t,id:typeof t.id==='string'&&t.id?t.id:crypto.randomUUID(),year,assignments:t.assignments.filter(a=>a&&team.some(p=>p.id===a.id)&&Number.isFinite(a.pct)&&a.pct>=0&&a.pct<=100&&!seen.has(a.id)&&seen.add(a.id))}}
-let tasks=[],trash=[],activeTaskId=null;
+let tasks=[],otherSprintTasks=[],trash=[],activeTaskId=null;
+function allTasks(){return isSprint?[...otherSprintTasks,...tasks]:tasks}
+function setPeriodTasks(list){
+  if(isSprint){tasks=list.filter(t=>t.sprintStart===sprintStart);otherSprintTasks=list.filter(t=>t.sprintStart!==sprintStart);}
+  else tasks=list;
+}
 let selectedTaskIds=new Set(),selectionAnchor=null;
 let productColors=new Map(),productDetails=new Map(),hiddenProducts=new Set();
 let productFilterSignature='';
@@ -18,19 +43,19 @@ let sharedRouteHandled=null;
 try{
   const saved=JSON.parse(localStorage.getItem(key));
   if(saved&&Array.isArray(saved.tasks)){
-    const ids=new Set();tasks=saved.tasks.filter(validTask).map(cleanTask).filter(t=>!ids.has(t.id)&&ids.add(t.id));
+    const ids=new Set();setPeriodTasks(saved.tasks.filter(validTask).map(cleanTask).filter(t=>!ids.has(t.id)&&ids.add(t.id)));
     trash=Array.isArray(saved.trash)?saved.trash.filter(x=>validTask(x.task)).map(x=>({...x,task:cleanTask(x.task)})):[];
     activeTaskId=saved.activeTaskId;
     if(saved.productColors&&typeof saved.productColors==='object')productColors=new Map(Object.entries(saved.productColors).filter(([k,v])=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)));
     if(saved.productDetails&&typeof saved.productDetails==='object')productDetails=new Map(Object.entries(saved.productDetails));
     if(Array.isArray(saved.hiddenPriorities))hiddenPriorities=new Set(saved.hiddenPriorities.filter(v=>['M','S','C','W',''].includes(v)));
     if(Array.isArray(saved.hiddenProducts))hiddenProducts=new Set(saved.hiddenProducts.filter(p=>typeof p==='string'));
-  }else{const legacy=JSON.parse(localStorage.getItem('rhythm-task-v1'));tasks=[cleanTask(validTask(legacy)?{...legacy,id:'TASK-001'}:structuredClone(initial))]}
-}catch{tasks=[cleanTask(structuredClone(initial))]}
+  }else if(!isSprint){const legacy=JSON.parse(localStorage.getItem('rhythm-task-v1'));tasks=[cleanTask(validTask(legacy)?{...legacy,id:'TASK-001'}:structuredClone(initial))]}
+}catch{if(!isSprint)tasks=[cleanTask(structuredClone(initial))]}
 if(!tasks.some(t=>t.id===activeTaskId))activeTaskId=tasks[0]?.id??null;
 let localPlanBeforeCloud={tasks:structuredClone(tasks),trash:[],productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails)};
 try{
-  const backup=JSON.parse(localStorage.getItem('rhythm-pre-cloud-backup-2027'));
+  const backup=isSprint?null:JSON.parse(localStorage.getItem('rhythm-pre-cloud-backup-2027'));
   if(backup&&Array.isArray(backup.tasks)){localPlanBeforeCloud=backup;hasPreCloudBackup=true;}
   else if(hadLocalPlan&&!hadCloudCache&&localPlanBeforeCloud.tasks.length){localStorage.setItem('rhythm-pre-cloud-backup-2027',JSON.stringify(localPlanBeforeCloud));hasPreCloudBackup=true;}
 }catch{}
@@ -42,13 +67,14 @@ function person(id){return team.find(p=>p.id===id)}
 function av(p){return `<div class="avatar" style="background:${p.color}">${p.first[0]}${p.last[0]}</div>`}
 const months=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 const short=['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
-function sprintText(i){return `${i%2?'16–'+new Date(year,Math.floor(i/2)+1,0).getDate():'1–15'} ${short[Math.floor(i/2)]} · С${i+1}`}
-function persist(){
-  try{localStorage.setItem(key,JSON.stringify({year,tasks,trash,activeTaskId,productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails),hiddenProducts:[...hiddenProducts],hiddenPriorities:[...hiddenPriorities]}))}catch{}
-  if(cloud&&!cloudApplying){
+function sprintText(i){if(isSprint){const date=sprintDate(i);return `${date.getUTCDate()} ${short[date.getUTCMonth()]} · ${weekDays[date.getUTCDay()]}`}return `${i%2?'16–'+new Date(year,Math.floor(i/2)+1,0).getDate():'1–15'} ${short[Math.floor(i/2)]} · С${i+1}`}
+function persist(shared=true){
+  const planTasks=allTasks();
+  try{localStorage.setItem(key,JSON.stringify({year,tasks:planTasks,trash,activeTaskId,productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails),hiddenProducts:[...hiddenProducts],hiddenPriorities:[...hiddenPriorities]}))}catch{}
+  if(shared&&cloud&&!cloudApplying){
     const input=document.activeElement,row=input?.closest('[data-task-id]');
     cloud.actionKey=input?.dataset.infoField?`${productInfo.kind}:${productInfo.product}:${input.dataset.infoField}`:input?.dataset.field?`task:${row?.dataset.taskId}:${input.dataset.field}`:input?.dataset.kind?`allocation:${activeTaskId}:${input.closest('[data-person]')?.dataset.person}`:input?.dataset.productColor!==undefined?`color:${input.dataset.productColor}`:null;
-    cloud.capture({tasks,trash,productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails)});
+    cloud.capture({tasks:planTasks,trash,productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails)});
   }
 }
 function save(){persist();renderDerived()}
@@ -59,6 +85,7 @@ function loadTone(pct){
 }
 
 function productKey(t){return t.product.trim()}
+function sameTaskGroup(a,b){return !!a&&!!b&&productKey(a)===productKey(b)&&(!isSprint||a.epic.trim()===b.epic.trim())}
 function productColor(name){
   if(!productColors.has(name)){
     const palette=['#739653','#638bb8','#a578b4','#c79846','#57a49a','#c57e80','#8d8fab'];
@@ -105,7 +132,7 @@ $('productFilters').addEventListener('input',e=>{
 });
 
 function calculateSprintLoads(taskList,members){
-  const loads=Array.from({length:24},()=>({totals:Object.fromEntries(members.map(p=>[p.id,0]))}));
+  const loads=Array.from({length:totalSlots},()=>({totals:Object.fromEntries(members.map(p=>[p.id,0]))}));
   for(const task of taskList){
     for(let i=task.start;i<=task.end;i++)for(const a of task.assignments){
       if(Object.hasOwn(loads[i].totals,a.id))loads[i].totals[a.id]+=a.pct;
@@ -122,7 +149,7 @@ function renderSprintIndicators(loads){
     meter.style.cssText=loadTone(load.average);
     cell.querySelector('.sprint-load-fill').style.width=`${Math.min(100,load.average)}%`;
     cell.querySelector('.sprint-overload').hidden=!over;
-    cell.title=`Спринт ${i+1}${over?' · Перегружены: '+load.overloaded.map(p=>p.first+' '+p.last).join(', '):''}`;
+    cell.title=`${isSprint?sprintText(i):'Спринт '+(i+1)}${over?' · Перегружены: '+load.overloaded.map(p=>p.first+' '+p.last).join(', '):''}`;
   }
 }
 function renderSummary(loads){
@@ -132,22 +159,23 @@ function renderSummary(loads){
   $('people').innerHTML=groups.map(([role,label])=>{const members=team.filter(p=>p.role===role);if(!members.length)return '';return `<section class="competency-group" aria-label="${label}"><div class="competency-label" title="${label}">${role}<span>${members.length}</span></div><div class="competency-people">${members.map(p=>{const pct=totals[p.id];return `<div class="person-card ${pct>100?'over':pct>=80?'full':''}" data-member="${p.id}" style="${loadTone(pct)}" title="${p.last} ${p.first} · ${p.role} · ${pct}%"><span class="load-value">${pct}%</span><b>${p.first}</b><small>${p.last}</small><div class="load-meter"><i style="width:${Math.min(100,pct)}%"></i></div></div>`}).join('')}</div></section>`}).join('');
 }
 function renderTimeline(){
-  $('prev').disabled=base===0;$('next').disabled=base===24-visibleSprints;
-  $('months').innerHTML=Array.from({length:6},(_,i)=>`<div>${months[base/2+i]}</div>`).join('');
-  $('sprints').innerHTML=Array.from({length:visibleSprints},(_,j)=>{const i=base+j;return `<div class="sprint-cell ${selected===i?'selected':''}" data-sprint="${i}"><b title="Спринт ${i+1}">С${i+1}</b><small>${sprintText(i).split(' ·')[0]}</small><span class="sprint-overload" hidden role="img" aria-label="Есть участники с загрузкой больше 100%"></span><div class="sprint-load" role="progressbar" aria-label="Загрузка команды" aria-valuemin="0" aria-valuemax="100"><i class="sprint-load-fill"></i></div></div>`}).join('');
-  $('summarySprint').innerHTML=Array.from({length:24},(_,i)=>`<option value="${i}">${sprintText(i)}</option>`).join('');$('summarySprint').value=selected;
+  $('prev').disabled=isSprint?!validSprintDate(dateISO(sprintDate(-14))):base===0;$('next').disabled=isSprint?!validSprintDate(dateISO(sprintDate(14))):base===totalSlots-visibleSprints;
+  $('months').innerHTML=isSprint?[0,7].map(i=>`<div>${sprintText(i).split(' ·')[0]} – ${sprintText(i+6).split(' ·')[0]}</div>`).join(''):Array.from({length:6},(_,i)=>`<div>${months[base/2+i]}</div>`).join('');
+  $('sprints').innerHTML=Array.from({length:visibleSprints},(_,j)=>{const i=base+j,date=isSprint?sprintDate(i):null;return `<div class="sprint-cell ${selected===i?'selected':''}${weekend(i)?' weekend':''}" data-sprint="${i}"><b title="${isSprint?sprintText(i):'Спринт '+(i+1)}">${isSprint?date.getUTCDate():'С'+(i+1)}</b><small>${isSprint?weekDays[date.getUTCDay()]:sprintText(i).split(' ·')[0]}</small><span class="sprint-overload" hidden role="img" aria-label="Есть участники с загрузкой больше 100%"></span><div class="sprint-load" role="progressbar" aria-label="Загрузка команды" aria-valuemin="0" aria-valuemax="100"><i class="sprint-load-fill"></i></div></div>`}).join('');
+  $('summarySprint').innerHTML=Array.from({length:totalSlots},(_,i)=>`<option value="${i}">${sprintText(i)}</option>`).join('');$('summarySprint').value=selected;
   renderRows();renderDerived();
 }
 function renderRows(){
-  tasks=TrackerSyncCore.groupProductTasks(tasks);
-  $('taskRows').innerHTML=tasks.map(t=>`<div class="task-row ${t.id===activeTaskId?'is-active':''}" data-task-id="${esc(t.id)}"><div class="task-info"><button class="task-reorder" aria-label="Изменить порядок задачи ${esc(t.name||'Без названия')}" title="Перетащить в пределах продукта · Alt + ↑/↓">⠿</button><input class="task-name" data-field="name" aria-label="Название задачи" maxlength="120" value="${esc(t.name)}"><div class="product-line"><span class="product-dot"></span><input data-field="product" aria-label="Продукт" placeholder="Продукт" maxlength="80" value="${esc(t.product)}"><span class="unassigned-label" hidden>Не назначено</span></div><button class="task-priority-button" data-task-priority aria-label="Выбрать приоритет задачи ${esc(t.name||'Без названия')}" aria-haspopup="menu" aria-expanded="false" aria-controls="priorityPicker">—</button><button class="task-info-button" data-task-info aria-label="Информация о задаче: ${esc(t.name||'Без названия')}" title="Информация о задаче">ⓘ</button><button class="delete-task" data-delete aria-label="Удалить задачу ${esc(t.name||'Без названия')}" title="Удалить задачу">×</button></div><div class="track"><div class="grid">${Array.from({length:visibleSprints},(_,j)=>`<div class="${base+j===selected?'selected':''}"></div>`).join('')}</div><div class="task-bar" tabindex="0" role="slider" aria-label="Положение задачи ${esc(t.name||'Без названия')}"><div class="resize-handle left" data-edge="left"></div><div class="bar-content"><strong class="bar-name"></strong><span class="bar-unassigned" hidden title="Исполнитель не назначен" aria-label="Исполнитель не назначен">!</span><span class="bar-duration"></span></div><div class="resize-handle right" data-edge="right"></div></div><div class="empty-plan" hidden>В другом периоде</div></div></div>`).join('');
+  tasks=groupTasks(tasks);
+  $('taskRows').innerHTML=tasks.map(t=>`<div class="task-row ${t.id===activeTaskId?'is-active':''}" data-task-id="${esc(t.id)}"><div class="task-info"><button class="task-reorder" aria-label="Изменить порядок задачи ${esc(t.name||'Без названия')}" title="Перетащить в пределах продукта · Alt + ↑/↓">⠿</button><input class="task-name" data-field="name" aria-label="Название задачи" maxlength="120" value="${esc(t.name)}"><div class="product-line"><span class="product-dot"></span>${isSprint?`<button type="button" class="story-context" data-story-fields aria-label="Изменить продукт и эпик" title="${esc(t.product+' · '+t.epic)}">${esc(t.epic)}</button>`:`<input data-field="product" aria-label="Продукт" placeholder="Продукт" maxlength="80" value="${esc(t.product)}">`}<span class="unassigned-label" hidden>Не назначено</span></div><button class="task-priority-button" data-task-priority aria-label="Выбрать приоритет задачи ${esc(t.name||'Без названия')}" aria-haspopup="menu" aria-expanded="false" aria-controls="priorityPicker">—</button><button class="task-info-button" data-task-info aria-label="Информация о задаче: ${esc(t.name||'Без названия')}" title="Информация о задаче">ⓘ</button><button class="delete-task" data-delete aria-label="Удалить задачу ${esc(t.name||'Без названия')}" title="Удалить задачу">×</button></div><div class="track"><div class="grid">${gridMarkup()}</div><div class="task-bar" tabindex="0" role="slider" aria-label="Положение задачи ${esc(t.name||'Без названия')}"><div class="resize-handle left" data-edge="left"></div><div class="bar-content"><strong class="bar-name"></strong><span class="bar-unassigned" hidden title="Исполнитель не назначен" aria-label="Исполнитель не назначен">!</span><span class="bar-duration"></span></div><div class="resize-handle right" data-edge="right"></div></div><div class="empty-plan" hidden>В другом периоде</div></div></div>`).join('');
   $('emptyTasks').hidden=tasks.length>0;
 
 }
 function renderProductSummaries(){
+  if(isSprint){renderSprintSummaries();return;}
   const container=$('taskRows');
   if(document.activeElement?.dataset.field!=='product'){
-    tasks=TrackerSyncCore.groupProductTasks(tasks);
+    tasks=groupTasks(tasks);
     const taskRows=[...container.querySelectorAll('.task-row')];
     if(taskRows.some((row,i)=>row.dataset.taskId!==tasks[i]?.id)){
       const byId=new Map(taskRows.map(row=>[row.dataset.taskId,row]));
@@ -173,7 +201,7 @@ function renderProductSummaries(){
     row.querySelector('.product-summary-label').title=label;
     const grid=row.querySelector('.grid');
     if(grid.dataset.selected!==String(selected)||grid.dataset.base!==String(base)){
-      grid.innerHTML=Array.from({length:visibleSprints},(_,j)=>`<div class="${base+j===selected?'selected':''}"></div>`).join('');grid.dataset.selected=selected;grid.dataset.base=base;
+      grid.innerHTML=gridMarkup();grid.dataset.selected=selected;grid.dataset.base=base;
     }
     const bar=row.querySelector('.product-summary-bar'),from=Math.max(summary.start,base),to=Math.min(summary.end,base+visibleSprints-1);
     bar.hidden=from>to;bar.style.left=`calc(${(from-base)/visibleSprints*100}% + 5px)`;bar.style.width=`calc(${(to-from+1)/visibleSprints*100}% - 10px)`;
@@ -182,6 +210,50 @@ function renderProductSummaries(){
     bar.setAttribute('aria-label',range);bar.title=range;
   }
   for(const row of headers.values())row.remove();
+}
+// Sprint rows use the same task interactions and a second read-only aggregate level.
+function renderSprintSummaries(){
+  const container=$('taskRows');
+  tasks=groupTasks(tasks);
+  const taskRows=[...container.querySelectorAll('.task-row')],rows=new Map(taskRows.map(row=>[row.dataset.taskId,row]));
+  if(taskRows.some((row,i)=>row.dataset.taskId!==tasks[i]?.id))tasks.forEach(task=>{const row=rows.get(task.id);if(row)container.append(row);});
+  const products=new Map([...container.querySelectorAll('[data-product-summary]')].map(row=>[row.dataset.productSummary,row]));
+  const epics=new Map([...container.querySelectorAll('[data-epic-summary]')].map(row=>[row.dataset.epicSummary,row]));
+  function header(map,key,product,label,list,first,isEpic){
+    let row=map.get(key);
+    if(!row){
+      row=document.createElement('div');row.className='product-summary'+(isEpic?' epic-summary':'');
+      if(isEpic)row.dataset.epicSummary=key;else row.dataset.productSummary=key;
+      row.innerHTML='<div class="product-summary-label">'+(isEpic?'<span class="epic-label">ЭПИК</span>':'')+'<span class="product-summary-name"></span>'+(isEpic?'':'<button type="button" class="product-info-button">ⓘ</button>')+'</div><div class="track"><div class="grid"></div><div class="product-summary-bar" role="img"><span></span></div></div>';
+    }
+    map.delete(key);
+    if(first&&first.previousElementSibling!==row)container.insertBefore(row,first);
+    row.style.setProperty('--product-color',productColor(product));
+    row.querySelector('.product-summary-name').textContent=label;row.querySelector('.product-summary-label').title=label;
+    const info=row.querySelector('.product-info-button');
+    if(info){info.dataset.productInfo=product;info.setAttribute('aria-label','Информация о продукте: '+label);info.title='Информация о продукте';}
+    const grid=row.querySelector('.grid');
+    const stamp=sprintStart+':'+selected;
+    if(grid.dataset.stamp!==stamp){grid.innerHTML=gridMarkup();grid.dataset.stamp=stamp;}
+    const start=Math.min(...list.map(t=>t.start)),end=Math.max(...list.map(t=>t.end)),bar=row.querySelector('.product-summary-bar');
+    bar.style.left=`calc(${start/visibleSprints*100}% + 5px)`;bar.style.width=`calc(${(end-start+1)/visibleSprints*100}% - 10px)`;
+    bar.querySelector('span').textContent=label;
+    const range=`${label}: ${sprintText(start)} — ${sprintText(end)}`;bar.setAttribute('aria-label',range);bar.title=range;
+    return row;
+  }
+  const visible=tasks.filter(visibleTask),byProduct=new Map();
+  for(const task of visible){const product=productKey(task);if(!byProduct.has(product))byProduct.set(product,[]);byProduct.get(product).push(task);}
+  for(const [product,list] of byProduct){
+    const byEpic=new Map();
+    for(const task of list){const epic=task.epic.trim();if(!byEpic.has(epic))byEpic.set(epic,[]);byEpic.get(epic).push(task);}
+    let firstEpic=null;
+    for(const [epic,sub] of byEpic){
+      const row=header(epics,JSON.stringify([product,epic]),product,epic,sub,rows.get(sub[0].id),true);
+      if(!firstEpic)firstEpic=row;
+    }
+    header(products,product,product,product,list,firstEpic,false);
+  }
+  for(const row of [...products.values(),...epics.values()])row.remove();
 }
 function renderDerived(){
   renderProductSummaries();
@@ -196,6 +268,7 @@ function renderDerived(){
 
   for(const row of $('taskRows').children){
     const t=tasks.find(t=>t.id===row.dataset.taskId);if(!t)continue;
+    if(isSprint){const context=row.querySelector('[data-story-fields]');context.textContent=t.epic;context.title=t.product+' · '+t.epic;}
     row.hidden=!visibleTask(t);row.style.setProperty('--product-color',productColor(productKey(t)));
     row.classList.toggle('is-active',t.id===activeTaskId);
     row.classList.toggle('is-multiselected',selectedTaskIds.size>1&&selectedTaskIds.has(t.id));
@@ -206,10 +279,10 @@ function renderDerived(){
     const bar=row.querySelector('.task-bar'),from=Math.max(t.start,base),to=Math.min(t.end,base+visibleSprints-1);
     bar.hidden=from>to;row.querySelector('.empty-plan').hidden=from<=to;
     bar.style.left=`calc(${(from-base)/visibleSprints*100}% + 5px)`;bar.style.width=`calc(${(to-from+1)/visibleSprints*100}% - 10px)`;
-    bar.querySelector('.bar-name').textContent=t.name||'Без названия';bar.querySelector('.bar-duration').textContent=`${t.end-t.start+1} спр.`;
+    bar.querySelector('.bar-name').textContent=t.name||'Без названия';bar.querySelector('.bar-duration').textContent=`${t.end-t.start+1} ${isSprint?'дн.':'спр.'}`;
     bar.setAttribute('aria-label',`Положение задачи ${t.name||'Без названия'}${unassigned?' — исполнитель не назначен':''}`);
     bar.title=unassigned?'Исполнитель не назначен':'';
-    bar.setAttribute('aria-valuemin','1');bar.setAttribute('aria-valuemax','24');bar.setAttribute('aria-valuenow',t.start+1);bar.setAttribute('aria-valuetext',`Спринты ${t.start+1}–${t.end+1}`);
+    bar.setAttribute('aria-valuemin','1');bar.setAttribute('aria-valuemax',String(totalSlots));bar.setAttribute('aria-valuenow',t.start+1);bar.setAttribute('aria-valuetext',isSprint?`${sprintText(t.start)} — ${sprintText(t.end)}`:`Спринты ${t.start+1}–${t.end+1}`);
     const priority=TrackerSyncCore.priorityKey(t),priorityButton=row.querySelector('[data-task-priority]');
     priorityButton.textContent=priority||'—';priorityButton.dataset.priority=priority;
     const priorityName=TaskPriorityPicker.options.find(p=>p[0]===priority)[1];
@@ -246,7 +319,7 @@ $('clearTaskSelection').onclick=()=>{selectedTaskIds.clear();selectionAnchor=act
 // Modifiers select rows without starting a resize, reorder, or text selection.
 let selectionClickId=null;
 $('taskRows').addEventListener('pointerdown',e=>{
-  const row=e.target.closest('[data-task-id]');if(!row||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority]'))return;
+  const row=e.target.closest('[data-task-id]');if(!row||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority],[data-story-fields]'))return;
   if(e.target.matches('input')&&document.activeElement===e.target)return;
   selectForMove(row.dataset.taskId,e);
   if(e.shiftKey||e.ctrlKey||e.metaKey){
@@ -260,6 +333,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!drag&&!rowDrag&&!e.target.closest('dialog')){selectedTaskIds.clear();selectionAnchor=activeTaskId;renderDerived();}
 });
 function addTask(){
+  if(isSprint){openStoryEditor();return;}
   const task={id:crypto.randomUUID(),year,position:Math.max(0,...tasks.map(t=>t.position||0))+1024,name:'Новая задача',product:currentTask()?.product||'',start:selected,end:selected,assignments:[]};
   hiddenProducts.delete(productKey(task));tasks.push(task);activeTaskId=task.id;renderRows();renderAllocations();persist();
   const row=[...$('taskRows').children].find(r=>r.dataset.taskId===task.id);row.scrollIntoView({block:'nearest',inline:'nearest'});const input=row.querySelector('.task-name');input.focus();input.select();
@@ -271,13 +345,13 @@ function deleteTask(id){
   $('personPicker').hidden=true;renderRows();renderAllocations();persist();
 }
 $('addTask').onclick=addTask;$('emptyTasks').onclick=addTask;
-$('taskRows').addEventListener('click',e=>{const row=e.target.closest('[data-task-id]');if(!row)return;if(e.target.closest('[data-task-info],[data-task-priority]'))return;if(e.target.closest('[data-delete]')){deleteTask(row.dataset.taskId);return;}selectTask(row.dataset.taskId)});
-$('taskRows').addEventListener('focusin',e=>{if(e.target.closest('[data-task-info],[data-task-priority]'))return;const row=e.target.closest('[data-task-id]');if(row)selectTask(row.dataset.taskId)});
+$('taskRows').addEventListener('click',e=>{const row=e.target.closest('[data-task-id]');if(!row)return;if(e.target.closest('[data-task-info],[data-task-priority],[data-story-fields]'))return;if(e.target.closest('[data-delete]')){deleteTask(row.dataset.taskId);return;}selectTask(row.dataset.taskId)});
+$('taskRows').addEventListener('focusin',e=>{if(e.target.closest('[data-task-info],[data-task-priority],[data-story-fields]'))return;const row=e.target.closest('[data-task-id]');if(row)selectTask(row.dataset.taskId)});
 $('taskRows').addEventListener('input',e=>{const field=e.target.dataset.field;if(!field)return;const t=tasks.find(t=>t.id===e.target.closest('[data-task-id]').dataset.taskId);t[field]=e.target.value;save()});
 $('taskRows').addEventListener('focusout',e=>{if(e.target.dataset.field==='product')setTimeout(()=>renderDerived(),0);});
 $('taskRows').addEventListener('change',e=>{
   if(e.target.dataset.field!=='product')return;
-  tasks=TrackerSyncCore.groupProductTasks(tasks);
+  tasks=groupTasks(tasks);
   const rows=new Map([...$('taskRows').querySelectorAll('.task-row')].map(row=>[row.dataset.taskId,row]));
   tasks.forEach(task=>$('taskRows').append(rows.get(task.id)));
   renderDerived();persist();
@@ -296,11 +370,25 @@ $('personOptions').onclick=e=>{const id=e.target.closest('[data-add]')?.dataset.
 document.addEventListener('click',e=>{if(!e.target.closest('.add-person'))$('personPicker').hidden=true});document.addEventListener('keydown',e=>{if(e.key==='Escape')$('personPicker').hidden=true});
 $('summarySprint').onchange=e=>{selected=+e.target.value;base=Math.floor(selected/visibleSprints)*visibleSprints;renderTimeline()};
 $('sprints').onclick=e=>{const cell=e.target.closest('[data-sprint]');if(cell){selected=+cell.dataset.sprint;renderTimeline()}};
-function navigate(delta){base=Math.max(0,Math.min(24-visibleSprints,base+delta));selected=base;renderTimeline()}
+function updateSprintDates(){
+  $('sprintStart').value=sprintStart;$('sprintEnd').value=dateISO(sprintDate(13));
+}
+function switchSprintPeriod(next){
+  if(!isSprint)return;
+  if(!validSprintDate(next)){updateSprintDates();return;}
+  if(next===sprintStart){updateSprintDates();return;}
+  cloud?.endAction();
+  const previous=allTasks();sprintStart=next;setPeriodTasks(previous);
+  selected=0;base=0;selectedTaskIds.clear();selectionAnchor=null;activeTaskId=null;
+  ensureVisibleSelection();$('personPicker').hidden=true;priorityPicker?.close();updateSprintDates();
+  try{localStorage.setItem('rhythm-sprint-date-v1',sprintStart)}catch{}
+  renderTimeline();renderAllocations();persist(false);
+}
+function navigate(delta){if(isSprint){switchSprintPeriod(dateISO(sprintDate(delta)));return;}base=Math.max(0,Math.min(totalSlots-visibleSprints,base+delta));selected=base;renderTimeline()}
 $('prev').onclick=()=>navigate(-visibleSprints);$('next').onclick=()=>navigate(visibleSprints);
 let drag=null,rowDrag=null;
 function moveTaskWithinProduct(sourceId,targetId,after){
-  const next=TrackerSyncCore.reorderProductTasks(tasks,sourceId,targetId,after);
+  const next=TrackerSyncCore.reorderProductTasks(tasks,sourceId,targetId,after,isSprint);
   if(next===tasks)return;
   tasks=next;renderRows();renderAllocations();persist();
 }
@@ -313,7 +401,7 @@ function updateRowDrop(){
   const info=document.elementFromPoint(rowDrag.x,rowDrag.y)?.closest('.task-info');
   const row=info?.closest('[data-task-id]'),target=tasks.find(t=>t.id===row?.dataset.taskId);
   const source=tasks.find(t=>t.id===rowDrag.id);
-  const allowed=target&&source&&target.id!==source.id&&productKey(target)===productKey(source);
+  const allowed=target&&source&&target.id!==source.id&&sameTaskGroup(target,source);
   rowDrag.ghost.classList.toggle('is-blocked',!allowed);
   if(!allowed)return;
   const rect=info.getBoundingClientRect();rowDrag.targetId=target.id;rowDrag.after=rowDrag.y>rect.top+rect.height/2;
@@ -343,7 +431,7 @@ function finishRowDrag(commit=false){
 }
 $('taskRows').addEventListener('pointerdown',e=>{
   const info=e.target.closest('.task-info');
-  if(!info||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority],[data-field="product"]'))return;
+  if(!info||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority],[data-story-fields],[data-field="product"]'))return;
   // A focused title keeps normal text editing and selection.
   const input=e.target.closest('.task-name');if(input&&document.activeElement===input)return;
   const row=info.closest('[data-task-id]');selectTask(row.dataset.taskId);
@@ -372,7 +460,7 @@ $('taskRows').addEventListener('keydown',e=>{
   if(!e.target.closest('.task-reorder')||!e.altKey||e.ctrlKey||e.metaKey||!['ArrowUp','ArrowDown'].includes(e.key))return;
   e.preventDefault();e.stopPropagation();
   const source=tasks.find(t=>t.id===e.target.closest('[data-task-id]').dataset.taskId);
-  const siblings=tasks.filter(t=>productKey(t)===productKey(source)),index=siblings.indexOf(source),target=siblings[index+(e.key==='ArrowUp'?-1:1)];
+  const siblings=tasks.filter(t=>sameTaskGroup(t,source)),index=siblings.indexOf(source),target=siblings[index+(e.key==='ArrowUp'?-1:1)];
   if(target){moveTaskWithinProduct(source.id,target.id,e.key==='ArrowDown');[...$('taskRows').children].find(r=>r.dataset.taskId===source.id)?.querySelector('.task-reorder').focus({preventScroll:true});}
 });
 $('taskRows').addEventListener('pointerdown',e=>{
@@ -389,14 +477,14 @@ $('taskRows').addEventListener('pointermove',e=>{
   const t=tasks.find(t=>t.id===drag.id);if(!t)return;
   const delta=Math.round((e.clientX-drag.x)/(drag.width/visibleSprints));
   if(drag.edge==='left')t.start=Math.max(0,Math.min(drag.end,drag.start+delta));
-  else if(drag.edge==='right')t.end=Math.max(drag.start,Math.min(23,drag.end+delta));
-  else tasks=TrackerSyncCore.moveTaskDates(tasks,drag.origins,delta);
+  else if(drag.edge==='right')t.end=Math.max(drag.start,Math.min(lastSlot,drag.end+delta));
+  else tasks=TrackerSyncCore.moveTaskDates(tasks,drag.origins,delta,lastSlot);
   renderDerived();
 });
 function finishDrag(commit=true){
   if(!drag)return;
   const state=drag;drag=null;
-  if(!commit)tasks=TrackerSyncCore.moveTaskDates(tasks,state.origins,0);
+  if(!commit)tasks=TrackerSyncCore.moveTaskDates(tasks,state.origins,0,lastSlot);
   if(state.bar.hasPointerCapture(state.pointerId))state.bar.releasePointerCapture(state.pointerId);
   if(commit)save();else renderDerived();
   cloud?.endAction();
@@ -412,15 +500,26 @@ $('taskRows').addEventListener('keydown',e=>{
   const id=e.target.closest('[data-task-id]').dataset.taskId;
   const ids=selectedTaskIds.has(id)?selectedTaskIds:new Set([id]);
   cloud?.endAction();
-  tasks=TrackerSyncCore.moveTaskDates(tasks,tasks.filter(t=>ids.has(t.id)),e.key==='ArrowLeft'?-1:1);save();cloud?.endAction();
+  tasks=TrackerSyncCore.moveTaskDates(tasks,tasks.filter(t=>ids.has(t.id)),e.key==='ArrowLeft'?-1:1,lastSlot);save();cloud?.endAction();
 });
+if(isSprint){
+  document.querySelector('main').classList.add('sprint-mode');
+  $('sprintDates').hidden=false;$('prev').setAttribute('aria-label','Предыдущий спринт');$('next').setAttribute('aria-label','Следующий спринт');
+  $('taskColumnLabel').textContent='ПРОДУКТ / ЭПИК / СТОРЯ';$('addTask').textContent='＋ Сторя';$('emptyTasks').textContent='＋ Добавить первую сторю';
+  document.querySelector('label[for="summarySprint"]').textContent='За день';
+  document.querySelector('.allocation-header span:nth-child(2)').textContent='ЗАГРУЗКА НА ДЕНЬ';
+  for(const a of document.querySelectorAll('[data-plan-mode]'))if(a.dataset.planMode==='sprint')a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+  updateSprintDates();
+  $('sprintStart').addEventListener('change',e=>switchSprintPeriod(e.target.value));
+  $('sprintEnd').addEventListener('change',e=>switchSprintPeriod(e.target.value&&Number.isFinite(+new Date(e.target.value+'T12:00:00Z'))?dateISO(sprintDate(-13,e.target.value)):''));
+}
 ensureVisibleSelection();renderTimeline();renderAllocations();persist();
 
 const zoom={x:100,y:100};
-try{const stored=JSON.parse(localStorage.getItem('rhythm-zoom-v1'));if(stored){if(Number.isFinite(stored.x))zoom.x=Math.max(50,Math.min(300,stored.x));if(Number.isFinite(stored.y))zoom.y=Math.max(75,Math.min(250,stored.y));}}catch{}
+try{const stored=JSON.parse(localStorage.getItem(viewKey('rhythm-zoom-v1')));if(stored){if(Number.isFinite(stored.x))zoom.x=Math.max(50,Math.min(300,stored.x));if(Number.isFinite(stored.y))zoom.y=Math.max(75,Math.min(250,stored.y));}}catch{}
 const sheet=document.querySelector('.timeline'),sheetScroll=document.querySelector('.timeline-scroll');
 const defaultTaskColumnWidth=240,minTaskColumnWidth=180,maxTaskColumnWidth=960;
-const columnWidthKey='rhythm-task-column-width-v1',columnResize=$('taskColumnResize');
+const columnWidthKey=viewKey('rhythm-task-column-width-v1'),columnResize=$('taskColumnResize');
 let taskColumnWidth=defaultTaskColumnWidth,columnDrag=null;
 try{const stored=JSON.parse(localStorage.getItem(columnWidthKey));if(Number.isFinite(stored))taskColumnWidth=Math.max(minTaskColumnWidth,Math.min(maxTaskColumnWidth,Math.round(stored)));}catch{}
 function columnWidthLimit(){return sheetScroll.clientWidth?Math.max(minTaskColumnWidth,Math.min(maxTaskColumnWidth,sheetScroll.clientWidth-100)):maxTaskColumnWidth}
@@ -478,7 +577,7 @@ function applyZoom(persist=true){
   if(Math.abs(oldWidth-width)>1&&!columnDrag)sheetScroll.scrollLeft=Math.max(0,center*width-sheetScroll.clientWidth/2);
   $('zoomX').value=zoom.x;$('zoomY').value=zoom.y;
   $('zoomXValue').textContent=`${zoom.x}%`;$('zoomYValue').textContent=`${zoom.y}%`;
-  if(persist)try{localStorage.setItem('rhythm-zoom-v1',JSON.stringify(zoom))}catch{}
+  if(persist)try{localStorage.setItem(viewKey('rhythm-zoom-v1'),JSON.stringify(zoom))}catch{}
 }
 $('zoomX').addEventListener('input',e=>{zoom.x=+e.target.value;applyZoom()});
 $('zoomY').addEventListener('input',e=>{zoom.y=+e.target.value;applyZoom()});
@@ -499,7 +598,7 @@ new ResizeObserver(()=>applyZoom(false)).observe(sheetScroll);
 applyZoom(false);
 
 let teamLoadCollapsed=true;
-try{teamLoadCollapsed=localStorage.getItem('rhythm-team-load-collapsed')!=='false'}catch{}
+try{teamLoadCollapsed=localStorage.getItem(viewKey('rhythm-team-load-collapsed'))!=='false'}catch{}
 function renderTeamLoadCollapse(){
   $('teamLoadBody').hidden=teamLoadCollapsed;
   $('toggleTeamLoad').setAttribute('aria-expanded',String(!teamLoadCollapsed));
@@ -507,12 +606,12 @@ function renderTeamLoadCollapse(){
 }
 $('toggleTeamLoad').addEventListener('click',()=>{
   teamLoadCollapsed=!teamLoadCollapsed;renderTeamLoadCollapse();
-  try{localStorage.setItem('rhythm-team-load-collapsed',String(teamLoadCollapsed))}catch{}
+  try{localStorage.setItem(viewKey('rhythm-team-load-collapsed'),String(teamLoadCollapsed))}catch{}
 });
 renderTeamLoadCollapse();
 
 let assigneesCollapsed=true;
-try{assigneesCollapsed=localStorage.getItem('rhythm-assignees-collapsed-v2')!=='false'}catch{}
+try{assigneesCollapsed=localStorage.getItem(viewKey('rhythm-assignees-collapsed-v2'))!=='false'}catch{}
 function renderAssigneeCollapse(){
   $('assigneesBody').hidden=assigneesCollapsed;
   $('toggleAssignees').setAttribute('aria-expanded',String(!assigneesCollapsed));
@@ -521,12 +620,12 @@ function renderAssigneeCollapse(){
 }
 document.querySelector('.detail-heading').addEventListener('click',()=>{
   assigneesCollapsed=!assigneesCollapsed;renderAssigneeCollapse();
-  try{localStorage.setItem('rhythm-assignees-collapsed-v2',String(assigneesCollapsed))}catch{}
+  try{localStorage.setItem(viewKey('rhythm-assignees-collapsed-v2'),String(assigneesCollapsed))}catch{}
 });
 renderAssigneeCollapse();
 
 let taskColumnPinned=true;
-try{taskColumnPinned=localStorage.getItem('rhythm-task-column-pinned')!=='false'}catch{}
+try{taskColumnPinned=localStorage.getItem(viewKey('rhythm-task-column-pinned'))!=='false'}catch{}
 function renderColumnPin(){
   sheet.classList.toggle('is-column-pinned',taskColumnPinned);
   $('pinTaskColumn').setAttribute('aria-pressed',String(taskColumnPinned));
@@ -536,7 +635,7 @@ function renderColumnPin(){
 }
 $('pinTaskColumn').addEventListener('click',()=>{
   taskColumnPinned=!taskColumnPinned;renderColumnPin();
-  try{localStorage.setItem('rhythm-task-column-pinned',String(taskColumnPinned))}catch{}
+  try{localStorage.setItem(viewKey('rhythm-task-column-pinned'),String(taskColumnPinned))}catch{}
 });
 renderColumnPin();
 
@@ -544,7 +643,7 @@ renderColumnPin();
 const isLocalHost=['127.0.0.1','localhost'].includes(location.hostname);
 const migrationKey='rhythm-imported-'+TRACKER_CLOUD.boardId;
 let canMigrate=false;
-try{canMigrate=isLocalHost&&hasPreCloudBackup&&localPlanBeforeCloud.tasks.length>0&&localStorage.getItem(migrationKey)!=='true'}catch{}
+try{canMigrate=!isSprint&&isLocalHost&&hasPreCloudBackup&&localPlanBeforeCloud.tasks.length>0&&localStorage.getItem(migrationKey)!=='true'}catch{}
 $('migrateLocalPlan').hidden=!canMigrate;
 function syncStatus(status){
   const labels={loading:'● Подключение…',saving:'● Сохраняется…',saved:'● Сохранено в общей базе',offline:'● Нет сети — изменения на устройстве',retrying:'● Нет связи с базой — повторяем'};
@@ -560,13 +659,13 @@ function applyCloudPlan(plan){
   cloudApplying=true;
   try{
     const oldIds=tasks.filter(visibleTask).map(t=>t.id).join('|');
-    tasks=plan.tasks.filter(validTask).map(cleanTask);
+    setPeriodTasks(plan.tasks.filter(validTask).map(cleanTask));
     trash=plan.trash.filter(x=>validTask(x.task)).map(x=>({...x,task:cleanTask(x.task)}));
     productColors=new Map(Object.entries(plan.productColors));
     productDetails=new Map(Object.entries(plan.productDetails||{}));
     if(productInfo.kind==='task'&&productInfo.product!==null){
       const task=tasks.find(t=>t.id===productInfo.product);
-      if(task)productInfo.dialog.querySelector('h2').textContent=task.name||'Без названия';else productInfo.close();
+      if(task){productInfo.dialog.querySelector('h2').textContent=task.name||'Без названия';renderStoryInfo(task);}else productInfo.close();
     }
     productInfo.refresh();
     ensureVisibleSelection();
@@ -598,7 +697,7 @@ $('migrateLocalPlan').onclick=()=>{
 if(window.TRACKER_CLOUD&&window.SharedTracker){
   document.querySelector('main').inert=true;
   trackerAuthReady.then(()=>{
-    cloud=new SharedTracker(TRACKER_CLOUD,applyCloudPlan,syncStatus);
+    cloud=new SharedTracker(boardConfig,applyCloudPlan,syncStatus);
     cloud.start();
   });
   window.addEventListener('tracker-auth-lost',()=>{cloud?.stop();document.querySelector('main').hidden=true;});
@@ -651,9 +750,9 @@ const productInfo=new ProductInfo({
 });
 $('taskRows').addEventListener('click',e=>{
   const button=e.target.closest('[data-product-info]');
-  if(button)productInfo.open(button.dataset.productInfo,button);
+  if(button)openProductInfo(button.dataset.productInfo,button);
   const taskButton=e.target.closest('[data-task-info]');
-  if(taskButton){const task=tasks.find(t=>t.id===taskButton.closest('[data-task-id]').dataset.taskId);if(task)productInfo.open(task.id,taskButton,{kind:'task',title:task.name||'Без названия'});}
+  if(taskButton){const task=tasks.find(t=>t.id===taskButton.closest('[data-task-id]').dataset.taskId);if(task)openTaskInfo(task,taskButton);}
 });
 window.addEventListener('tracker-auth-lost',()=>productInfo.close());
 
@@ -671,6 +770,95 @@ $('taskRows').addEventListener('click',e=>{
 window.addEventListener('tracker-auth-lost',()=>priorityPicker.close());
 
 
+// In sprint mode, product and epic are reusable names scoped to the sprint board.
+// The catalog also includes soft-deleted stories, so a previously used epic is reusable.
+const newCatalogValue='new',catalogPrefix='existing:';
+let editingStoryId=null;
+function catalogTasks(){return [...allTasks(),...trash.map(entry=>entry.task)]}
+function catalogProducts(){return [...new Set([...catalogTasks().map(productKey),...productColors.keys(),...productDetails.keys()].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'))}
+function catalogEpics(product){return [...new Set(catalogTasks().filter(t=>productKey(t)===product).map(t=>t.epic.trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'))}
+function canonicalName(value,choices){const text=value.trim();return choices.find(v=>v.toLocaleLowerCase('ru')===text.toLocaleLowerCase('ru'))||text}
+function catalogSelect(select,choices,preferred,newLabel){
+  select.replaceChildren();
+  for(const value of choices){const option=document.createElement('option');option.value=catalogPrefix+value;option.textContent=value;select.append(option);}
+  const option=document.createElement('option');option.value=newCatalogValue;option.textContent=newLabel;select.append(option);
+  select.value=choices.includes(preferred)?catalogPrefix+preferred:choices.length?catalogPrefix+choices[0]:newCatalogValue;
+}
+function selectedCatalogValue(select,newInput){return select.value===newCatalogValue?newInput.value.trim():select.value.slice(catalogPrefix.length)}
+function storyProductValue(){return canonicalName(selectedCatalogValue($('storyProduct'),$('newStoryProduct')),catalogProducts())}
+function updateNewEpicInput(){
+  const create=$('storyEpic').value===newCatalogValue;
+  $('newStoryEpicField').hidden=!create;$('newStoryEpic').required=create;
+}
+function populateStoryEpics(preferred){
+  catalogSelect($('storyEpic'),catalogEpics(storyProductValue()),preferred,'＋ Новый эпик');$('newStoryEpic').value='';updateNewEpicInput();
+}
+function updateStoryProduct(preferred){
+  const create=$('storyProduct').value===newCatalogValue;
+  $('newStoryProductField').hidden=!create;$('newStoryProduct').required=create;populateStoryEpics(preferred);
+}
+function openStoryEditor(task=null){
+  if(!isSprint)return;
+  editingStoryId=task?.id??null;const context=task||currentTask();
+  $('storyDialogHeading').textContent=task?'Редактировать сторю':'Новая сторя';
+  catalogSelect($('storyProduct'),catalogProducts(),context?.product.trim(),'＋ Новый продукт');
+  $('newStoryProduct').value='';updateStoryProduct(context?.epic.trim());
+  $('storyName').value=task?.name||'';$('storyError').hidden=true;
+  $('storyDialog').showModal();if($('newStoryProduct').required)$('newStoryProduct').focus();else $('storyName').focus();
+}
+function closeStoryEditor(){if($('storyDialog')?.open)$('storyDialog').close();}
+function renderStoryInfo(task){
+  const meta=productInfo.dialog.querySelector('.story-info-context');if(!meta)return;
+  meta.hidden=!task;
+  if(task){meta.querySelector('[data-story-product-label]').textContent=task.product;meta.querySelector('[data-story-epic-label]').textContent=task.epic;}
+}
+function openTaskInfo(task,trigger){
+  renderStoryInfo(task);productInfo.open(task.id,trigger,{kind:'task',title:task.name||'Без названия'});
+}
+function openProductInfo(name,trigger){renderStoryInfo(null);productInfo.open(name,trigger);}
+if(isSprint){
+  document.body.append($('storyDialogTemplate').content.cloneNode(true));
+  const meta=document.createElement('div');meta.className='story-info-context';meta.hidden=true;
+  meta.innerHTML='<div><span>Продукт</span><b data-story-product-label></b></div><div><span>Эпик</span><b data-story-epic-label></b></div><button class="sheet-button" type="button">Изменить</button>';
+  productInfo.dialog.querySelector('.product-info-heading').after(meta);
+  meta.querySelector('button').onclick=()=>{const task=tasks.find(t=>t.id===productInfo.product);if(task)openStoryEditor(task);};
+  $('taskRows').addEventListener('click',e=>{const button=e.target.closest('[data-story-fields]');if(button){const task=tasks.find(t=>t.id===button.closest('[data-task-id]').dataset.taskId);if(task)openStoryEditor(task);}});
+  $('storyProduct').onchange=()=>{$('newStoryProduct').value='';updateStoryProduct();};
+  $('newStoryProduct').addEventListener('change',()=>populateStoryEpics());
+  $('storyEpic').onchange=()=>{updateNewEpicInput();if($('newStoryEpic').required)$('newStoryEpic').focus();};
+  $('closeStoryDialog').onclick=closeStoryEditor;$('cancelStoryDialog').onclick=closeStoryEditor;
+  $('storyDialog').addEventListener('close',()=>{editingStoryId=null;});
+  $('storyForm').onsubmit=e=>{
+    e.preventDefault();
+    const product=storyProductValue(),epic=canonicalName(selectedCatalogValue($('storyEpic'),$('newStoryEpic')),catalogEpics(product)),name=$('storyName').value.trim();
+    const fail=message=>{$('storyError').textContent=message;$('storyError').hidden=false;};
+    if(!product||product.length>80||!epic||epic.length>120||!name||name.length>120){fail('Укажите продукт, эпик и название стори.');return;}
+    let task=editingStoryId?tasks.find(t=>t.id===editingStoryId):null;
+    if(editingStoryId&&!task){fail('Эта сторя больше недоступна.');return;}
+    cloud?.endAction();
+    if(task){Object.assign(task,{name,product,epic});}
+    else{
+      task={id:crypto.randomUUID(),year,sprintStart,position:Math.max(0,...tasks.map(t=>t.position||0))+1024,name,product,epic,start:selected,end:selected,assignments:[]};
+      tasks.push(task);activeTaskId=task.id;hiddenPriorities.delete('');
+    }
+    hiddenProducts.delete(product);ensureVisibleSelection();
+    closeStoryEditor();renderRows();renderAllocations();persist();cloud?.endAction();
+    if(productInfo.kind==='task'&&productInfo.product===task.id&&productInfo.dialog.open){productInfo.dialog.querySelector('h2').textContent=name;renderStoryInfo(task);productInfo.refresh();}
+    else [...$('taskRows').querySelectorAll('.task-row')].find(row=>row.dataset.taskId===task.id)?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+  };
+  window.addEventListener('tracker-auth-lost',closeStoryEditor);
+}
+for(const link of document.querySelectorAll('[data-plan-mode]'))link.addEventListener('click',async e=>{
+  if(e.button!==0||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
+  if(link.getAttribute('aria-current')==='page'){e.preventDefault();return;}
+  if(cloud?.pending?.length){
+    e.preventDefault();await cloud.flush();
+    if(cloud.pending.length){showUndoNotice('Дождитесь сохранения изменений перед переключением.');return;}
+    location.href=link.href;
+  }
+});
+
+
 // A shared link selects a document only after authorized shared data has loaded.
 function openSharedDetails(){
   if(document.querySelector('main').hidden||(window.SharedTracker&&!cloud?.ready))return;
@@ -681,10 +869,10 @@ function openSharedDetails(){
   if(entries.length!==1||!['task','product'].includes(entries[0][0]))return;
   const [kind,id]=entries[0];
   if(kind==='task'){
-    const task=tasks.find(t=>t.id===id);
-    if(task){productInfo.open(id,null,{kind:'task',title:task.name||'Без названия'});return;}
-  }else if(tasks.some(t=>productKey(t)===id)||productDetails.has(id)||productColors.has(id)){
-    productInfo.open(id,null);return;
+    const task=allTasks().find(t=>t.id===id);
+    if(task){if(isSprint&&task.sprintStart!==sprintStart)switchSprintPeriod(task.sprintStart);openTaskInfo(task,null);return;}
+  }else if(allTasks().some(t=>productKey(t)===id)||productDetails.has(id)||productColors.has(id)){
+    openProductInfo(id,null);return;
   }
   if(productInfo.dialog.open)productInfo.close();
   showUndoNotice('Задача или продукт по этой ссылке больше недоступны.');

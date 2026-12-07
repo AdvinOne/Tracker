@@ -374,3 +374,43 @@ body.reordering-task,body.reordering-task *{cursor:grabbing!important;user-selec
 .task-column-resize:hover,.task-column-resize:focus-visible,.resizing-task-column .task-column-resize{background:#dce8d5}
 .task-column-resize:hover::after,.task-column-resize:focus-visible::after,.resizing-task-column .task-column-resize::after{background:#527545}
 body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!important;user-select:none!important}
+
+/* Compact mode navigation and day-based planning. Season keeps its original grid. */
+.plan-modes{display:flex;gap:2px;align-items:center;margin-right:auto;padding:2px;border:1px solid var(--border);border-radius:4px;background:#fff}
+.plan-modes a{font-size:10px;font-weight:400;color:#6c7c65;text-decoration:none;border-radius:3px;padding:4px 8px;line-height:1;white-space:nowrap}
+.plan-modes a[aria-current=page]{background:#e8efdf;color:#486442}
+.plan-modes a:hover{background:#f0f4eb}
+.sprint-dates{display:flex;align-items:center;gap:4px;padding:0 3px;white-space:nowrap;color:#6c7c65;font-size:10px}
+.sprint-dates input{border:1px solid #dfe5db;border-radius:3px;background:#fff;padding:4px 3px;color:#50644c;font-size:10px;min-width:0}
+.sprint-mode .months{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sprint-mode .sprints,.sprint-mode .grid{grid-template-columns:repeat(14,minmax(0,1fr))}
+.sprint-mode .timeline::before{background-size:calc(100% / 14) 100%}
+.sprint-mode .sprint-cell.weekend,.sprint-mode .grid>div.weekend{background:#f2f4ef}
+.sprint-mode .sprint-cell.weekend.selected,.sprint-mode .grid>div.weekend.selected{background:#e9efdf}
+.sprint-mode .sprint-cell.weekend b{color:#82917b}
+.sprint-mode .sprint-cell b{font-size:11px}
+.sprint-mode .epic-summary{height:22px;min-height:22px;background:color-mix(in srgb,var(--product-color) 2%,white);border-top:0}
+.sprint-mode .epic-summary .product-summary-label{padding-left:26px;gap:6px;background:color-mix(in srgb,var(--product-color) 3%,white);font-weight:500}
+.sprint-mode .epic-label{font-size:8px;font-weight:400;letter-spacing:.25px;color:#899580;flex:none}
+.sprint-mode .epic-summary .product-summary-bar{height:9px;line-height:8px;background:color-mix(in srgb,var(--product-color) 24%,white);border-color:color-mix(in srgb,var(--product-color) 40%,white);font-size:8px}
+.sprint-mode .task-info{padding-left:29px}
+.sprint-mode .task-reorder{left:10px}
+.story-context{border:0;background:none;padding:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;color:#82907a;font-size:8px}
+.story-context:hover{color:#527545;text-decoration:underline}
+.story-dialog{width:min(420px,calc(100vw - 32px));border:1px solid #dce2d5;border-radius:10px;color:#2c3828;background:#fff;padding:0;box-shadow:0 16px 60px #263a2525}
+.story-dialog::backdrop{background:#19261540;backdrop-filter:blur(2px)}
+.story-dialog-heading{padding:15px 18px;border-bottom:1px solid #e8ece3;height:auto}
+.story-dialog-heading h2{margin:0;font-size:16px;font-weight:600}
+.story-form-fields{padding:4px 18px 14px;display:flex;flex-direction:column}
+.story-form-fields label{display:block;margin:12px 0 5px;color:#718068;font-size:11px}
+.story-form-fields input,.story-form-fields select{width:100%;border:1px solid #dce3d6;border-radius:5px;background:#fcfdfb;color:#2c3828;padding:8px;font-size:12px}
+.story-form-fields #storyError{color:#a44839;font-size:11px;margin-top:10px}
+.story-form-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:0;padding:10px 18px;border-top:1px solid #e8ece3}
+.story-form-footer button{font-size:11px;padding:6px 12px}
+.story-save-button{background:#e8efdf;border-color:#b8caac;color:#486442;font-weight:600}
+.story-info-context{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:10px 24px;border-bottom:1px solid #e8ece3;font-size:12px}
+.story-info-context>div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.story-info-context span{color:#78816f;font-size:10px}
+.story-info-context b{font-weight:500;overflow-wrap:anywhere}
+.story-info-context button{margin-left:auto}
+@media(max-width:650px){.plan-modes{margin-right:0}.sprint-dates input{max-width:104px}.sprint-mode .topbar{flex-wrap:wrap}.sprint-mode .year-controls{margin-left:auto}}

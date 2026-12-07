@@ -5,7 +5,7 @@
     const result=new Map();
     function taskEntity(task,index,deleted){
       const payload={name:task.name,product:task.product,start:task.start,end:task.end,position:task.position??index*1024,assignments:Object.fromEntries(task.assignments.map(a=>[a.id,a.pct]))};
-      for(const field of ['description','result'])if(typeof task[field]==='string')payload[field]=task[field];
+      for(const field of ['description','result','epic','sprintStart'])if(typeof task[field]==='string')payload[field]=task[field];
       if(priorityCodes.includes(task.priority))payload.priority=task.priority;
       return {id:'t:'+task.id,kind:'task',deleted,payload};
     }
@@ -64,7 +64,7 @@
       const p=entity.payload;
       if(typeof p.name!=='string'||typeof p.product!=='string'||!Number.isInteger(p.start)||!Number.isInteger(p.end)||p.start<0||p.end<p.start||p.end>23||!p.assignments||typeof p.assignments!=='object')continue;
       const task={id:entity.id.slice(2),year:2027,name:p.name,product:p.product,start:p.start,end:p.end,position:p.position||0,assignments:Object.entries(p.assignments).filter(([id,pct])=>Number.isFinite(pct)&&pct>=0&&pct<=100).map(([id,pct])=>({id,pct}))};
-      for(const field of ['description','result'])if(typeof p[field]==='string')task[field]=p[field];
+      for(const field of ['description','result','epic','sprintStart'])if(typeof p[field]==='string')task[field]=p[field];
       if(priorityCodes.includes(p.priority))task.priority=p.priority;
       if(entity.deleted)trash.push({task,index:0,deletedAt:entity.updated_at||''});else tasks.push(task);
     }
@@ -77,10 +77,21 @@
     for(const task of tasks){const key=task.product.trim();if(!products.has(key))products.set(key,[]);products.get(key).push(task);}
     return [...products.values()].flat();
   }
-  function reorderProductTasks(tasks,sourceId,targetId,after=false){
+  function groupEpicTasks(tasks){
+    const products=new Map();
+    for(const task of tasks){
+      const product=task.product.trim(),epic=(task.epic||'').trim();
+      if(!products.has(product))products.set(product,new Map());
+      const epics=products.get(product);
+      if(!epics.has(epic))epics.set(epic,[]);
+      epics.get(epic).push(task);
+    }
+    return [...products.values()].flatMap(epics=>[...epics.values()].flat());
+  }
+  function reorderProductTasks(tasks,sourceId,targetId,after=false,byEpic=false){
     const source=tasks.find(t=>t.id===sourceId),target=tasks.find(t=>t.id===targetId);
-    if(!source||!target||source===target||source.product.trim()!==target.product.trim())return tasks;
-    const grouped=groupProductTasks(tasks),reordered=grouped.filter(t=>t.id!==sourceId);
+    if(!source||!target||source===target||source.product.trim()!==target.product.trim()||(byEpic&&(source.epic||'').trim()!==(target.epic||'').trim()))return tasks;
+    const grouped=(byEpic?groupEpicTasks:groupProductTasks)(tasks),reordered=grouped.filter(t=>t.id!==sourceId);
     reordered.splice(reordered.findIndex(t=>t.id===targetId)+(after?1:0),0,source);
     if(reordered.every((t,i)=>t===tasks[i]))return tasks;
     // Persist the entire contiguous order so a refresh cannot split product groups.
@@ -99,10 +110,10 @@
     const a=tasks.findIndex(t=>t.id===anchorId),b=tasks.findIndex(t=>t.id===targetId);
     return b<0?[]:a<0?[targetId]:tasks.slice(Math.min(a,b),Math.max(a,b)+1).map(t=>t.id);
   }
-  function moveTaskDates(tasks,origins,delta){
+  function moveTaskDates(tasks,origins,delta,lastSlot=23){
     const live=new Set(tasks.map(t=>t.id)),selected=origins.filter(t=>live.has(t.id));
     if(!selected.length)return tasks;
-    const d=Math.max(-Math.min(...selected.map(t=>t.start)),Math.min(23-Math.max(...selected.map(t=>t.end)),Math.round(delta)));
+    const d=Math.max(-Math.min(...selected.map(t=>t.start)),Math.min(lastSlot-Math.max(...selected.map(t=>t.end)),Math.round(delta)));
     const dates=new Map(selected.map(t=>[t.id,{start:t.start+d,end:t.end+d}]));
     return tasks.map(t=>{const next=dates.get(t.id);return next&&(t.start!==next.start||t.end!==next.end)?{...t,...next}:t;});
   }
@@ -145,6 +156,6 @@
     peek(){return this.entries.at(-1);}
     pop(){this.key=null;return this.entries.pop();}
   }
-  const api={toEntities,diffEntities,applyOperation,toPlan,groupProductTasks,reorderProductTasks,UndoHistory,undoChanges,summarizeProducts,taskRange,moveTaskDates,priorityKey};
+  const api={toEntities,diffEntities,applyOperation,toPlan,groupProductTasks,groupEpicTasks,reorderProductTasks,UndoHistory,undoChanges,summarizeProducts,taskRange,moveTaskDates,priorityKey};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.TrackerSyncCore=api;
 })(globalThis);

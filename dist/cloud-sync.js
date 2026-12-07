@@ -5,7 +5,8 @@
       this.config=config;this.onChange=onChange;this.onStatus=onStatus;
       this.client=root.trackerClient;
       this.stopped=false;this.undoing=false;this.history=new core.UndoHistory(5);this.actionKey=null;
-      this.storageKey='rhythm-cloud-'+config.boardId;
+      this.storageKey='rhythm-cloud-'+(config.scope?config.scope+'-':'')+config.boardId;
+      this.entityTable=config.entityTable||'tracker_entities';this.mutateRpc=config.mutateRpc||'tracker_mutate';this.undoRpc=config.undoRpc||'tracker_undo';
       this.entities=new Map();this.pending=[];this.ready=false;this.flushing=false;this.failure=0;this.refreshing=null;this.lastSuccess=0;
       try{const saved=JSON.parse(localStorage.getItem(this.storageKey));if(saved){this.entities=new Map(saved.entities||[]);this.pending=saved.pending||[]}}catch{}
       this.localView=this.overlay();
@@ -34,7 +35,7 @@
       try{
         await this.flush();if(this.pending.length)return 'offline';
         entry.operation??=crypto.randomUUID();for(const change of entry.changes)change.operation??=crypto.randomUUID();
-        const {data,error}=await this.client.rpc('tracker_undo',{p_board:this.config.boardId,p_operation:entry.operation,p_changes:entry.changes});
+        const {data,error}=await this.client.rpc(this.undoRpc,{p_board:this.config.boardId,p_operation:entry.operation,p_changes:entry.changes});
         if(error){if(error.message?.includes('UNDO_CONFLICT')){this.history.pop();await this.refresh();return 'conflict';}throw error;}
         for(const entity of data||[]){const previous=this.entities.get(entity.id);if(!previous||entity.version>=previous.version)this.entities.set(entity.id,entity);}
         this.history.pop();this.emit();this.status();return 'undone';
@@ -45,7 +46,7 @@
       try{
         while(this.pending.length&&!this.stopped){
           const op=this.pending[0];this.onStatus('saving');
-          const {data,error}=await this.client.rpc('tracker_mutate',{p_board:this.config.boardId,p_id:op.id,p_kind:op.kind,p_operation:op.operation,p_action:op.action,p_patches:op.patches});
+          const {data,error}=await this.client.rpc(this.mutateRpc,{p_board:this.config.boardId,p_id:op.id,p_kind:op.kind,p_operation:op.operation,p_action:op.action,p_patches:op.patches});
           if(error)throw error;
           for(const entity of data||[]){const previous=this.entities.get(entity.id);if(!previous||entity.version>=previous.version)this.entities.set(entity.id,entity);}
           this.pending.shift();this.failure=0;this.lastSuccess=Date.now();this.cache();
@@ -58,9 +59,23 @@
       if(this.stopped)return;
       if(this.refreshing)return this.refreshing;
       this.refreshing=(async()=>{
-        const {data,error}=await this.client.from('tracker_entities').select('*').eq('board_id',this.config.boardId);
-        if(error)throw error;
-        const next=new Map((data||[]).map(e=>[e.id,e]));for(const [id,row] of this.entities){if(!next.has(id)||row.version>next.get(id).version)next.set(id,row);}this.entities=next;this.ready=true;this.lastSuccess=Date.now();this.failure=0;this.emit();this.status();
+        const read=()=>this.client.from(this.entityTable).select('*').eq('board_id',this.config.boardId);
+        let data=[];
+        if(this.config.scope==='sprint'){
+          // A year of two-week plans can exceed the API's default row limit.
+          // Keyset pagination keeps the full sprint history in the local overlay.
+          let after=null;
+          for(;;){
+            let query=read().order('id',{ascending:true}).limit(500);
+            if(after!==null)query=query.gt('id',after);
+            const {data:page,error}=await query;if(error)throw error;
+            const rows=page||[];data.push(...rows);if(rows.length<500)break;
+            after=rows.at(-1).id;
+          }
+        }else{
+          const {data:rows,error}=await read();if(error)throw error;data=rows||[];
+        }
+        const next=new Map(data.map(e=>[e.id,e]));for(const [id,row] of this.entities){if(!next.has(id)||row.version>next.get(id).version)next.set(id,row);}this.entities=next;this.ready=true;this.lastSuccess=Date.now();this.failure=0;this.emit();this.status();
       })();
       try{await this.refreshing}catch(error){this.failure++;this.onStatus('retrying');throw error}finally{this.refreshing=null}
     }
@@ -70,7 +85,7 @@
     }
     async start(){
       this.onStatus('loading');
-      this.channel=this.client.channel('tracker-'+this.config.boardId).on('postgres_changes',{event:'*',schema:'public',table:'tracker_entities',filter:'board_id=eq.'+this.config.boardId},payload=>{
+      this.channel=this.client.channel('tracker-'+(this.config.scope?this.config.scope+'-':'')+this.config.boardId).on('postgres_changes',{event:'*',schema:'public',table:this.entityTable,filter:'board_id=eq.'+this.config.boardId},payload=>{
         const row=payload.new;if(!row?.id)return;
         const previous=this.entities.get(row.id);
         if(previous&&previous.version>=row.version)return;

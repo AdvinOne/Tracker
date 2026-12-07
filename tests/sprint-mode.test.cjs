@@ -1,0 +1,85 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
+const {JSDOM}=require('jsdom'),core=require('../dist/sync-core');
+const seasonKey='rhythm-plan-2027-v2',sprintKey='rhythm-sprint-plan-v1',start='2026-12-07';
+const seasonPlan={tasks:[{id:'season',name:'Season task',product:'Same product',start:0,end:23,position:0,assignments:[{id:'sa',pct:80}]}],trash:[],activeTaskId:'season',productColors:{'Same product':'#ff0000'}};
+const story=(id,epic,a,b,date=start,product='Same product')=>({id,name:'Story '+id,product,epic,sprintStart:date,start:a,end:b,position:Number(id.replace(/\D/g,''))*1024,assignments:[{id:'sa',pct:60}],priority:'M'});
+const sprintPlan={tasks:[story('s1','Epic A',0,3),story('s2','Epic B',1,2),story('s3','Epic A',2,7),story('s4','Epic A',0,0,'2026-12-21'),story('s5','Other epic',1,4,start,'Other product')],trash:[],activeTaskId:'s1',productColors:{'Same product':'#739653','Other product':'#638bb8'}};
+function setup({mode='sprint',data=sprintPlan,cloud=false,hash=''}={}){
+  const dom=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{url:'https://advinone.github.io/Tracker/'+(mode==='sprint'?'?mode=sprint':'')+hash,runScripts:'outside-only'}),w=dom.window,d=w.document;
+  w.TRACKER_CLOUD={boardId:'test'};w.ResizeObserver=class{observe(){}};w.TextEncoder=TextEncoder;w.structuredClone=structuredClone;d.queryCommandState=()=>false;
+  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  w.HTMLDialogElement.prototype.close=function(){if(this.open){this.open=false;this.dispatchEvent(new w.Event('close'))}};
+  w.HTMLElement.prototype.scrollIntoView=function(){};
+  const local=w.localStorage;local.setItem(seasonKey,JSON.stringify(seasonPlan));local.setItem('rhythm-sprint-date-v1',start);if(data)local.setItem(sprintKey,JSON.stringify(data));
+  d.querySelector('main').hidden=false;
+  if(cloud){
+    w.trackerAuthReady=Promise.resolve();
+    w.SharedTracker=class{constructor(config,change,status){this.config=config;this.change=change;this.status=status;this.ready=true;this.captures=[];w.shared=this;}start(){this.status('saved');}capture(plan){this.captures.push(structuredClone(plan));}endAction(){}stop(){}};
+  }
+  for(const f of ['sync-core.js','product-info.js','priorities.js','app.js'])w.eval(fs.readFileSync('dist/'+f,'utf8'));
+  return {dom,w,d,local,q:s=>d.querySelector(s),qa:s=>[...d.querySelectorAll(s)],saved:()=>JSON.parse(local.getItem(sprintKey)),change:(element,value)=>{element.value=value;element.dispatchEvent(new w.Event('change',{bubbles:true}));},submit:()=>d.querySelector('#storyForm').dispatchEvent(new w.Event('submit',{cancelable:true,bubbles:true}))};
+}
+test('Sprint calendar is exactly 14 days, independently switches saved periods, and never touches the season plan',()=>{
+  const t=setup();try{
+    assert.equal(t.qa('.sprint-cell').length,14);assert.equal(t.q('#sprintStart').value,start);assert.equal(t.q('#sprintEnd').value,'2026-12-20');assert.equal(t.qa('.sprint-cell.weekend').length,4);
+    assert.equal(t.qa('.task-row').length,4);assert.equal(t.q('[data-task-id="season"]'),null);assert.equal(t.q('[data-task-id="s4"]'),null);
+    t.q('#next').click();assert.equal(t.q('#sprintStart').value,'2026-12-21');assert.deepEqual(t.qa('.task-row').map(x=>x.dataset.taskId),['s4']);
+    t.q('#prev').click();assert.equal(t.qa('.task-row').length,4);assert.equal(t.saved().tasks.length,5);
+    t.change(t.q('#sprintStart'),'2026-12-28');assert.equal(t.q('#sprintEnd').value,'2027-01-10');assert.equal(t.qa('.sprint-cell b').at(-1).textContent,'10');
+    t.change(t.q('#sprintEnd'),'2027-02-02');assert.equal(t.q('#sprintStart').value,'2027-01-20');assert.equal(t.qa('.sprint-cell').length,14);
+    assert.deepEqual(JSON.parse(t.local.getItem(seasonKey)),seasonPlan);
+  }finally{t.dom.window.close();}
+});
+test('Stories group into existing epics, create product-scoped new epics, and preserve other sprint tasks',()=>{
+  const t=setup();try{
+    assert.deepEqual(t.qa('#taskRows > *').map(row=>row.dataset.taskId||row.dataset.epicSummary||row.dataset.productSummary),['Same product','["Same product","Epic A"]','s1','s3','["Same product","Epic B"]','s2','Other product','["Other product","Other epic"]','s5']);
+    t.q('#addTask').click();assert.equal(t.q('#storyProduct').value,'existing:Same product');assert.equal(t.q('#storyEpic').value,'existing:Epic A');
+    t.q('#storyName').value='New story same epic';t.submit();assert.equal(t.qa('.epic-summary').length,3);assert.equal(t.qa('.task-row').length,5);
+    const newTask=t.saved().tasks.find(x=>x.name==='New story same epic');assert.equal(newTask.epic,'Epic A');assert.equal(newTask.sprintStart,start);
+    t.q('#addTask').click();t.change(t.q('#storyProduct'),'existing:Other product');assert.equal(t.q('#storyEpic').value,'existing:Other epic');assert.equal(t.qa('#storyEpic option').length,2);
+    t.change(t.q('#storyEpic'),'new');t.q('#newStoryEpic').value='New epic';t.q('#storyName').value='Other story';t.submit();assert.equal(t.qa('.epic-summary').length,4);
+    t.q('[data-task-id="s1"] [data-story-fields]').click();t.change(t.q('#storyEpic'),'existing:Epic B');t.submit();
+    assert.equal(t.saved().tasks.find(x=>x.id==='s1').epic,'Epic B');
+    t.q('#next').click();assert.equal(t.qa('.task-row').length,1);assert.equal(t.q('[data-task-id="s4"] .task-name').value,'Story s4');
+    assert.deepEqual(JSON.parse(t.local.getItem(seasonKey)),seasonPlan);
+  }finally{t.dom.window.close();}
+});
+test('Empty sprint starts empty and supports creating first product, epic and story',()=>{
+  const t=setup({data:null});try{
+    assert.equal(t.qa('.task-row').length,0);assert.equal(t.q('#emptyTasks').hidden,false);
+    t.q('#emptyTasks').click();assert.equal(t.q('#newStoryProductField').hidden,false);
+    t.q('#newStoryProduct').value='First product';t.q('#newStoryProduct').dispatchEvent(new t.w.Event('change',{bubbles:true}));assert.equal(t.q('#newStoryEpicField').hidden,false);
+    t.q('#newStoryEpic').value='First epic';t.q('#storyName').value='First story';t.submit();
+    assert.equal(t.qa('.task-row').length,1);assert.equal(t.qa('.epic-summary').length,1);assert.equal(t.saved().tasks[0].product,'First product');
+  }finally{t.dom.window.close();}
+});
+test('Daily allocation includes filtered stories, uses same team, and group moves stop at day 14',()=>{
+  const t=setup(),season=setup({mode:'season'});try{
+    assert.equal(t.q('#teamCount').textContent,season.q('#teamCount').textContent);assert.equal(t.qa('[data-member]').length,12);
+    t.q('[data-sprint="2"]').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');
+    t.q('[data-product-toggle="Same product"]').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');assert.equal(t.q('[data-task-id="s1"]').hidden,true);
+    t.q('[data-product-toggle="Same product"]').click();
+    const bar=t.q('[data-task-id="s3"] .task-bar');for(let i=0;i<15;i++)bar.dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));assert.equal(t.saved().tasks.find(x=>x.id==='s3').end,13);
+    assert.equal(season.qa('.sprint-cell').length,12);assert.equal(season.qa('.epic-summary').length,0);assert.equal(season.q('[data-task-id="season"] .task-name').value,'Season task');
+  }finally{t.dom.window.close();season.dom.window.close();}
+});
+test('Shared sprint writes contain all periods, use sprint-only storage and open shared links in the correct period',async()=>{
+  const t=setup({cloud:true,hash:'#task=s4'});try{
+    await Promise.resolve();assert.equal(t.w.shared.config.scope,'sprint');assert.equal(t.w.shared.config.entityTable,'tracker_sprint_entities');assert.equal(t.w.shared.config.mutateRpc,'tracker_sprint_mutate');
+    t.w.shared.change(structuredClone(sprintPlan));assert.equal(t.q('#sprintStart').value,'2026-12-21');assert.equal(t.q('.product-info-dialog').open,true);assert.equal(t.q('#productInfoTitle').textContent,'Story s4');assert.equal(t.q('[data-story-epic-label]').textContent,'Epic A');
+    const copied=[];t.w.navigator.clipboard={writeText:async url=>copied.push(url)};t.q('.product-info-share').click();await Promise.resolve();assert.equal(copied[0],'https://advinone.github.io/Tracker/?mode=sprint#task=s4');
+    t.q('.product-info-close').click();t.q('#addTask').click();t.q('#storyName').value='Another story';t.submit();
+    const capture=t.w.shared.captures.at(-1);assert.equal(capture.tasks.length,6);assert.equal(capture.tasks.filter(x=>x.sprintStart===start).length,4);
+    assert.deepEqual(JSON.parse(t.local.getItem(seasonKey)),seasonPlan);
+  }finally{t.dom.window.close();}
+});
+test('Sprint metadata roundtrips, independent edits/undo preserve it, and epic reordering does not cross groups',()=>{
+  const tasks=[story('s1','A',0,2),story('s2','B',1,2),story('s3','A',3,4)];
+  const plan={tasks,trash:[],productColors:{}};const entities=core.toEntities(plan),roundtrip=core.toPlan(entities);
+  assert.equal(roundtrip.tasks[0].epic,'A');assert.equal(roundtrip.tasks[0].sprintStart,start);
+  const moved=core.moveTaskDates(tasks,[tasks[2]],30,13);assert.equal(moved[2].start,12);assert.equal(moved[2].end,13);
+  assert.equal(core.reorderProductTasks(tasks,'s1','s2',true,true),tasks);
+  assert.deepEqual(core.groupEpicTasks(tasks).map(t=>t.id),['s1','s3','s2']);
+  const after=core.toEntities({...plan,tasks:tasks.map(t=>t.id==='s1'?{...t,epic:'B'}:t)}),undo=core.undoChanges(entities,after);
+  assert.deepEqual(undo[0].patches,[{path:['epic'],value:'A'}]);assert.deepEqual(undo[0].checks,[{path:['epic'],value:'B'}]);
+});
