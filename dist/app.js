@@ -28,7 +28,11 @@ let hadLocalPlan=false,hadCloudCache=false,hasPreCloudBackup=false;
 try{if(!isSprint){hadLocalPlan=!!(localStorage.getItem(key)||localStorage.getItem('rhythm-task-v1'));hadCloudCache=!!localStorage.getItem('rhythm-cloud-'+TRACKER_CLOUD.boardId)}}catch{}
 const initial={id:'TASK-001',name:'Обновление личного кабинета',product:'Личный кабинет',start:0,end:1,assignments:[{id:'ek',pct:50},{id:'my',pct:90},{id:'aa',pct:30}]};
 function validTask(t){return t&&typeof t.name==='string'&&typeof t.product==='string'&&Number.isInteger(t.start)&&Number.isInteger(t.end)&&t.start>=0&&t.end>=t.start&&t.end<totalSlots&&Array.isArray(t.assignments)&&(!isSprint||(validSprintDate(t.sprintStart)&&typeof t.epic==='string'&&!!t.epic.trim()&&!!t.product.trim()))}
-function cleanTask(t){const seen=new Set();return {...t,id:typeof t.id==='string'&&t.id?t.id:crypto.randomUUID(),year,assignments:t.assignments.filter(a=>a&&team.some(p=>p.id===a.id)&&Number.isFinite(a.pct)&&a.pct>=0&&a.pct<=100&&!seen.has(a.id)&&seen.add(a.id))}}
+function cleanTask(t){
+  const seen=new Set(),task={...t,id:typeof t.id==='string'&&t.id?t.id:crypto.randomUUID(),year,assignments:t.assignments.filter(a=>a&&team.some(p=>p.id===a.id)&&Number.isFinite(a.pct)&&a.pct>=0&&a.pct<=100&&!seen.has(a.id)&&seen.add(a.id))};
+  if(isSprint&&Object.hasOwn(task,'leader')&&!task.assignments.some(a=>a.id===task.leader))task.leader='';
+  return task;
+}
 let tasks=[],otherSprintTasks=[],trash=[],activeTaskId=null;
 function allTasks(){return isSprint?[...otherSprintTasks,...tasks]:tasks}
 function setPeriodTasks(list){
@@ -173,7 +177,7 @@ function renderTimeline(){
 }
 function renderRows(){
   tasks=groupTasks(tasks);
-  $('taskRows').innerHTML=tasks.map(t=>`<div class="task-row ${t.id===activeTaskId?'is-active':''}" data-task-id="${esc(t.id)}"><div class="task-info"><button class="task-reorder" aria-label="Изменить порядок задачи ${esc(t.name||'Без названия')}" title="Перетащить в пределах продукта · Alt + ↑/↓">⠿</button><input class="task-name" data-field="name" aria-label="Название задачи" maxlength="120" value="${esc(t.name)}"><div class="product-line"><span class="product-dot"></span>${isSprint?`<button type="button" class="story-context" data-story-fields aria-label="Изменить продукт и эпик" title="${esc(productLabel(t.product)+' · '+epicLabel(t.product,t.epic))}">${esc(epicLabel(t.product,t.epic))}</button>`:`<input data-field="product" aria-label="Продукт" placeholder="Продукт" maxlength="80" value="${esc(t.product)}">`}<span class="unassigned-label" hidden>Не назначено</span></div><button class="task-priority-button" data-task-priority aria-label="Выбрать приоритет задачи ${esc(t.name||'Без названия')}" aria-haspopup="menu" aria-expanded="false" aria-controls="priorityPicker">—</button><button class="task-info-button" data-task-info aria-label="Информация о задаче: ${esc(t.name||'Без названия')}" title="Информация о задаче">ⓘ</button><button class="delete-task" data-delete aria-label="Удалить задачу ${esc(t.name||'Без названия')}" title="Удалить задачу">×</button></div><div class="track"><div class="grid">${gridMarkup()}</div><div class="task-bar" tabindex="0" role="slider" aria-label="Положение задачи ${esc(t.name||'Без названия')}"><div class="resize-handle left" data-edge="left"></div><div class="bar-content"><strong class="bar-name"></strong><span class="bar-unassigned" hidden title="Исполнитель не назначен" aria-label="Исполнитель не назначен">!</span><span class="bar-duration"></span></div><div class="resize-handle right" data-edge="right"></div></div><div class="empty-plan" hidden>В другом периоде</div></div></div>`).join('');
+  $('taskRows').innerHTML=tasks.map(t=>`<div class="task-row ${t.id===activeTaskId?'is-active':''}" data-task-id="${esc(t.id)}"><div class="task-info"><button class="task-reorder" aria-label="Изменить порядок задачи ${esc(t.name||'Без названия')}" title="Перетащить в пределах продукта · Alt + ↑/↓">⠿</button><input class="task-name" data-field="name" aria-label="Название задачи" maxlength="120" value="${esc(t.name)}"><div class="product-line">${isSprint?'':`<span class="product-dot"></span><input data-field="product" aria-label="Продукт" placeholder="Продукт" maxlength="80" value="${esc(t.product)}">`}<span class="unassigned-label" hidden>Не назначено</span></div><button class="task-priority-button" data-task-priority aria-label="Выбрать приоритет задачи ${esc(t.name||'Без названия')}" aria-haspopup="menu" aria-expanded="false" aria-controls="priorityPicker">—</button><button class="task-info-button" data-task-info aria-label="Информация о задаче: ${esc(t.name||'Без названия')}" title="Информация о задаче">ⓘ</button><button class="delete-task" data-delete aria-label="Удалить задачу ${esc(t.name||'Без названия')}" title="Удалить задачу">×</button></div><div class="track"><div class="grid">${gridMarkup()}</div><div class="task-bar" tabindex="0" role="slider" aria-label="Положение задачи ${esc(t.name||'Без названия')}"><div class="resize-handle left" data-edge="left"></div><div class="bar-content">${isSprint?'<span class="bar-text"><strong class="bar-name"></strong><small class="bar-leader" hidden></small></span>':'<strong class="bar-name"></strong>'}<span class="bar-unassigned" hidden title="Исполнитель не назначен" aria-label="Исполнитель не назначен">!</span><span class="bar-duration"></span></div><div class="resize-handle right" data-edge="right"></div></div><div class="empty-plan" hidden>В другом периоде</div></div></div>`).join('');
   $('emptyTasks').hidden=tasks.length>0;
 
 }
@@ -278,7 +282,6 @@ function renderDerived(){
 
   for(const row of $('taskRows').children){
     const t=tasks.find(t=>t.id===row.dataset.taskId);if(!t)continue;
-    if(isSprint){const context=row.querySelector('[data-story-fields]');context.textContent=epicLabel(t.product,t.epic);context.title=productLabel(t.product)+' · '+epicLabel(t.product,t.epic);}
     row.hidden=!visibleTask(t);row.style.setProperty('--product-color',productColor(productKey(t)));
     row.classList.toggle('is-active',t.id===activeTaskId);
     row.classList.toggle('is-multiselected',selectedTaskIds.size>1&&selectedTaskIds.has(t.id));
@@ -290,8 +293,13 @@ function renderDerived(){
     bar.hidden=from>to;row.querySelector('.empty-plan').hidden=from<=to;
     bar.style.left=`calc(${(from-base)/visibleSprints*100}% + 5px)`;bar.style.width=`calc(${(to-from+1)/visibleSprints*100}% - 10px)`;
     bar.querySelector('.bar-name').textContent=t.name||'Без названия';bar.querySelector('.bar-duration').textContent=`${t.end-t.start+1} ${isSprint?'дн.':'спр.'}`;
-    bar.setAttribute('aria-label',`Положение задачи ${t.name||'Без названия'}${unassigned?' — исполнитель не назначен':''}`);
-    bar.title=unassigned?'Исполнитель не назначен':'';
+    const leader=isSprint?person(t.leader):null;
+    if(isSprint){
+      const label=bar.querySelector('.bar-leader');label.textContent=leader?.first||'';label.hidden=!leader;
+      bar.classList.toggle('has-leader',!!leader);
+    }
+    bar.setAttribute('aria-label',`Положение задачи ${t.name||'Без названия'}${leader?' — лидер: '+leader.first:''}${unassigned?' — исполнитель не назначен':''}`);
+    bar.title=unassigned?'Исполнитель не назначен':leader?'Лидер: '+leader.first:'';
     bar.setAttribute('aria-valuemin','1');bar.setAttribute('aria-valuemax',String(totalSlots));bar.setAttribute('aria-valuenow',t.start+1);bar.setAttribute('aria-valuetext',isSprint?`${sprintText(t.start)} — ${sprintText(t.end)}`:`Спринты ${t.start+1}–${t.end+1}`);
     const priority=TrackerSyncCore.priorityKey(t),priorityButton=row.querySelector('[data-task-priority]');
     priorityButton.textContent=priority||'—';priorityButton.dataset.priority=priority;
@@ -302,11 +310,13 @@ function renderDerived(){
   }
   priorityPicker?.refresh();
   $('selectedTaskName').textContent=currentTask()?.name||'Без названия';
+  if(isSprint){const select=$('taskLeader');select.disabled=!currentTask();if(document.activeElement!==select)select.value=currentTask()?.leader||'';}
   document.querySelector('.detail-panel').hidden=!currentTask();
 }
 function renderAllocations(){
   const state=currentTask();
   $('allocations').dataset.taskId=activeTaskId||'';
+  if(isSprint)$('taskLeader').value=state?.leader||'';
   $('allocations').innerHTML=state?groups.map(([role,label])=>{const assigned=state.assignments.filter(a=>person(a.id).role===role);if(!assigned.length)return '';return `<section class="allocation-group" aria-label="${label}"><div class="allocation-group-label">${role}</div>${assigned.map(a=>{const p=person(a.id);return `<div class="allocation-row" data-person="${a.id}"><div class="allocation-person">${av(p)}<div>${p.first} ${p.last}</div></div><div class="allocation-input"><input type="range" min="0" max="100" step="5" value="${a.pct}" data-kind="range" aria-label="Загрузка ${p.first}"><div class="percent-box"><input type="number" min="0" max="100" value="${a.pct}" data-kind="number" aria-label="Процент загрузки ${p.first}"><span>%</span></div></div><button class="remove-person" data-remove="${a.id}" aria-label="Убрать ${p.first}">×</button></div>`}).join('')}</section>`}).join(''):'';
   renderDerived();
 }
@@ -329,7 +339,7 @@ $('clearTaskSelection').onclick=()=>{selectedTaskIds.clear();selectionAnchor=act
 // Modifiers select rows without starting a resize, reorder, or text selection.
 let selectionClickId=null;
 $('taskRows').addEventListener('pointerdown',e=>{
-  const row=e.target.closest('[data-task-id]');if(!row||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority],[data-story-fields]'))return;
+  const row=e.target.closest('[data-task-id]');if(!row||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority]'))return;
   if(e.target.matches('input')&&document.activeElement===e.target)return;
   selectForMove(row.dataset.taskId,e);
   if(e.shiftKey||e.ctrlKey||e.metaKey){
@@ -355,8 +365,8 @@ function deleteTask(id){
   $('personPicker').hidden=true;renderRows();renderAllocations();persist();
 }
 $('addTask').onclick=addTask;$('emptyTasks').onclick=addTask;
-$('taskRows').addEventListener('click',e=>{const row=e.target.closest('[data-task-id]');if(!row)return;if(e.target.closest('[data-task-info],[data-task-priority],[data-story-fields]'))return;if(e.target.closest('[data-delete]')){deleteTask(row.dataset.taskId);return;}selectTask(row.dataset.taskId)});
-$('taskRows').addEventListener('focusin',e=>{if(e.target.closest('[data-task-info],[data-task-priority],[data-story-fields]'))return;const row=e.target.closest('[data-task-id]');if(row)selectTask(row.dataset.taskId)});
+$('taskRows').addEventListener('click',e=>{const row=e.target.closest('[data-task-id]');if(!row)return;if(e.target.closest('[data-task-info],[data-task-priority]'))return;if(e.target.closest('[data-delete]')){deleteTask(row.dataset.taskId);return;}selectTask(row.dataset.taskId)});
+$('taskRows').addEventListener('focusin',e=>{if(e.target.closest('[data-task-info],[data-task-priority]'))return;const row=e.target.closest('[data-task-id]');if(row)selectTask(row.dataset.taskId)});
 $('taskRows').addEventListener('input',e=>{const field=e.target.dataset.field;if(!field)return;const t=tasks.find(t=>t.id===e.target.closest('[data-task-id]').dataset.taskId);t[field]=e.target.value;save()});
 $('taskRows').addEventListener('focusout',e=>{if(e.target.dataset.field==='product')setTimeout(()=>renderDerived(),0);});
 $('taskRows').addEventListener('change',e=>{
@@ -368,7 +378,14 @@ $('taskRows').addEventListener('change',e=>{
 });
 $('allocations').addEventListener('input',e=>{if(!e.target.dataset.kind)return;const state=currentTask();if(!state)return;const row=e.target.closest('[data-person]'),a=state.assignments.find(a=>a.id===row.dataset.person);a.pct=Math.max(0,Math.min(100,Number(e.target.value)||0));for(const input of row.querySelectorAll('input'))if(input!==e.target)input.value=a.pct;save()});
 $('allocations').addEventListener('change',e=>{if(e.target.dataset.kind)e.target.value=currentTask().assignments.find(a=>a.id===e.target.closest('[data-person]').dataset.person).pct});
-$('allocations').onclick=e=>{const btn=e.target.closest('[data-remove]');if(btn){const state=currentTask();state.assignments=state.assignments.filter(a=>a.id!==btn.dataset.remove);renderAllocations();save()}};
+$('allocations').onclick=e=>{const btn=e.target.closest('[data-remove]');if(btn){const state=currentTask();if(!state)return;state.assignments=state.assignments.filter(a=>a.id!==btn.dataset.remove);if(isSprint&&state.leader===btn.dataset.remove)state.leader='';renderAllocations();save()}};
+function assignTaskLeader(id){
+  const task=currentTask();if(!isSprint||!task||(id&&!person(id))||(task.leader||'')===id)return;
+  cloud?.endAction();
+  if(id&&!task.assignments.some(a=>a.id===id))task.assignments.push({id,pct:50});
+  task.leader=id;
+  $('personPicker').hidden=true;renderAllocations();persist();cloud?.endAction();
+}
 function options(){
   const state=currentTask();if(!state)return;
   const q=$('personSearch').value.toLowerCase(),people=team.filter(p=>!state.assignments.some(a=>a.id===p.id)&&`${p.first} ${p.last} ${p.role}`.toLowerCase().includes(q));
@@ -441,7 +458,7 @@ function finishRowDrag(commit=false){
 }
 $('taskRows').addEventListener('pointerdown',e=>{
   const info=e.target.closest('.task-info');
-  if(!info||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority],[data-story-fields],[data-field="product"]'))return;
+  if(!info||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority],[data-field="product"]'))return;
   // A focused title keeps normal text editing and selection.
   const input=e.target.closest('.task-name');if(input&&document.activeElement===input)return;
   const row=info.closest('[data-task-id]');selectTask(row.dataset.taskId);
@@ -518,6 +535,9 @@ if(isSprint){
   $('taskColumnLabel').textContent='ПРОДУКТ / ЭПИК / СТОРЯ';$('addTask').textContent='＋ Сторя';$('emptyTasks').textContent='＋ Добавить первую сторю';
   document.querySelector('label[for="summarySprint"]').textContent='За день';
   document.querySelector('.allocation-header span:nth-child(2)').textContent='ЗАГРУЗКА НА ДЕНЬ';
+  $('leaderControl').hidden=false;
+  $('taskLeader').innerHTML='<option value="">Не назначен</option>'+team.map(p=>`<option value="${p.id}">${esc(p.first+' '+p.last)}</option>`).join('');
+  $('taskLeader').onchange=e=>assignTaskLeader(e.target.value);
   for(const a of document.querySelectorAll('[data-plan-mode]'))if(a.dataset.planMode==='sprint')a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
   updateSprintDates();
   $('sprintStart').addEventListener('change',e=>switchSprintPeriod(e.target.value));
@@ -882,7 +902,6 @@ if(isSprint){
   meta.innerHTML='<div><span>Продукт</span><b data-story-product-label></b></div><div><span>Эпик</span><b data-story-epic-label></b></div><button class="sheet-button" type="button">Изменить</button>';
   productInfo.dialog.querySelector('.product-info-heading').after(meta);
   meta.querySelector('button').onclick=()=>{const task=tasks.find(t=>t.id===productInfo.product);if(task)openStoryEditor(task);};
-  $('taskRows').addEventListener('click',e=>{const button=e.target.closest('[data-story-fields]');if(button){const task=tasks.find(t=>t.id===button.closest('[data-task-id]').dataset.taskId);if(task)openStoryEditor(task);}});
   $('storyProduct').onchange=()=>{$('newStoryProduct').value='';updateStoryProduct();};
   $('newStoryProduct').addEventListener('change',()=>populateStoryEpics());
   $('storyEpic').onchange=()=>{updateNewEpicInput();if($('newStoryEpic').required)$('newStoryEpic').focus();};

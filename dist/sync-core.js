@@ -5,7 +5,7 @@
     const result=new Map();
     function taskEntity(task,index,deleted){
       const payload={name:task.name,product:task.product,start:task.start,end:task.end,position:task.position??index*1024,assignments:Object.fromEntries(task.assignments.map(a=>[a.id,a.pct]))};
-      for(const field of ['description','result','epic','sprintStart'])if(typeof task[field]==='string')payload[field]=task[field];
+      for(const field of ['description','result','epic','sprintStart','leader'])if(typeof task[field]==='string')payload[field]=task[field];
       if(priorityCodes.includes(task.priority))payload.priority=task.priority;
       return {id:'t:'+task.id,kind:'task',deleted,payload};
     }
@@ -75,7 +75,7 @@
       const p=entity.payload;
       if(typeof p.name!=='string'||typeof p.product!=='string'||!Number.isInteger(p.start)||!Number.isInteger(p.end)||p.start<0||p.end<p.start||p.end>23||!p.assignments||typeof p.assignments!=='object')continue;
       const task={id:entity.id.slice(2),year:2027,name:p.name,product:p.product,start:p.start,end:p.end,position:p.position||0,assignments:Object.entries(p.assignments).filter(([id,pct])=>Number.isFinite(pct)&&pct>=0&&pct<=100).map(([id,pct])=>({id,pct}))};
-      for(const field of ['description','result','epic','sprintStart'])if(typeof p[field]==='string')task[field]=p[field];
+      for(const field of ['description','result','epic','sprintStart','leader'])if(typeof p[field]==='string')task[field]=p[field];
       if(priorityCodes.includes(p.priority))task.priority=p.priority;
       if(entity.deleted)trash.push({task,index:0,deletedAt:entity.updated_at||''});else tasks.push(task);
     }

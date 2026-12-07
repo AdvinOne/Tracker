@@ -395,8 +395,6 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 .sprint-mode .epic-summary .product-summary-bar{height:9px;line-height:8px;background:color-mix(in srgb,var(--product-color) 24%,white);border-color:color-mix(in srgb,var(--product-color) 40%,white);font-size:8px}
 .sprint-mode .task-info{padding-left:29px}
 .sprint-mode .task-reorder{left:10px}
-.story-context{border:0;background:none;padding:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;color:#82907a;font-size:8px}
-.story-context:hover{color:#527545;text-decoration:underline}
 .story-dialog{width:min(420px,calc(100vw - 32px));border:1px solid #dce2d5;border-radius:10px;color:#2c3828;background:#fff;padding:0;box-shadow:0 16px 60px #263a2525}
 .story-dialog::backdrop{background:#19261540;backdrop-filter:blur(2px)}
 .story-dialog-heading{padding:15px 18px;border-bottom:1px solid #e8ece3;height:auto}
@@ -418,3 +416,21 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 /* Sprint product, epic and story titles use the same information window. */
 .product-title-input{flex:1;min-width:0;border:1px solid #cbd8c4;border-radius:5px;background:#fcfdfb;padding:6px 8px;color:#2c3828;font-size:18px;font-weight:600;line-height:1.4}
 .product-title-error{margin:0 24px 8px;color:#a44839;font-size:11px}
+
+/* Sprint responsibility: one lead in the assignment panel and their first name inside the story bar. */
+.sprint-mode .task-row:not(.is-unassigned) .product-line{display:none}
+.sprint-mode .task-row:not(.is-unassigned) .task-info{grid-template-rows:18px}
+.sprint-mode .task-row:not(.is-unassigned) .task-priority-button,.sprint-mode .task-row:not(.is-unassigned) .task-info-button,.sprint-mode .task-row:not(.is-unassigned) .delete-task{grid-row:1}
+.sprint-mode .task-bar{container-type:inline-size;container-name:storybar}
+.sprint-mode .bar-text{display:flex;flex-direction:column;justify-content:center;min-width:0;flex:1;gap:1px;overflow:hidden}
+.sprint-mode .bar-text .bar-name{display:block;line-height:11px;min-width:0}
+.sprint-mode .bar-leader{font-size:8px;line-height:9px;color:#5b6c53;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.sprint-mode .task-bar.has-leader .bar-content{padding-top:1px;padding-bottom:1px}
+.sprint-mode .timeline.extra-dense .task-bar.has-leader{top:2px;height:calc(var(--row-height) - 4px)}
+.sprint-mode .timeline.extra-dense .bar-text{gap:0}
+.sprint-mode .timeline.extra-dense .bar-text .bar-name{line-height:10px}
+.sprint-mode .timeline.extra-dense .bar-leader{line-height:8px}
+@container storybar (max-width:105px){.task-bar.has-leader .bar-duration{display:none}}
+.leader-control{display:flex;align-items:center;gap:8px;margin:2px 0 7px;font-size:11px}
+.leader-control label{font-weight:600;color:#52674c}
+.leader-control select{max-width:240px;min-width:145px;border:1px solid #dce3d6;background:#fbfdf8;color:#3e5138;border-radius:4px;padding:4px 7px;font-size:11px}

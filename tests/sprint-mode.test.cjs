@@ -38,7 +38,7 @@ test('Stories group into existing epics, create product-scoped new epics, and pr
     const newTask=t.saved().tasks.find(x=>x.name==='New story same epic');assert.equal(newTask.epic,'Epic A');assert.equal(newTask.sprintStart,start);
     t.q('#addTask').click();t.change(t.q('#storyProduct'),'existing:Other product');assert.equal(t.q('#storyEpic').value,'existing:Other epic');assert.equal(t.qa('#storyEpic option').length,2);
     t.change(t.q('#storyEpic'),'new');t.q('#newStoryEpic').value='New epic';t.q('#storyName').value='Other story';t.submit();assert.equal(t.qa('.epic-summary').length,4);
-    t.q('[data-task-id="s1"] [data-story-fields]').click();t.change(t.q('#storyEpic'),'existing:Epic B');t.submit();
+    t.q('[data-task-id="s1"] [data-task-info]').click();t.q('.story-info-context button').click();t.change(t.q('#storyEpic'),'existing:Epic B');t.submit();t.q('.product-info-dialog .product-info-close').click();
     assert.equal(t.saved().tasks.find(x=>x.id==='s1').epic,'Epic B');
     t.q('#next').click();assert.equal(t.qa('.task-row').length,1);assert.equal(t.q('[data-task-id="s4"] .task-name').value,'Story s4');
     assert.deepEqual(JSON.parse(t.local.getItem(seasonKey)),seasonPlan);
@@ -95,13 +95,13 @@ test('Sprint product, epic and story rename through the same details window; lab
     close();
     const epic=qa('[data-epic-info]').find(b=>b.dataset.epicInfo==='["Same product","Epic A"]');epic.click();
     assert.equal(q('#productInfoTitle').textContent,'Epic A');edit();rename('Renamed epic');
-    assert.equal(q('#productInfoTitle').textContent,'Renamed epic');assert.equal(q('[data-task-id="s1"] [data-story-fields]').textContent,'Renamed epic');
+    assert.equal(q('#productInfoTitle').textContent,'Renamed epic');assert.equal(qa('.epic-summary').find(r=>r.dataset.epicSummary==='["Same product","Epic A"]').querySelector('.product-summary-name').textContent,'Renamed epic');
     assert.equal(t.saved().epicDetails['["Same product","Epic A"]'].name,'Renamed epic');assert.equal(t.saved().tasks.find(x=>x.id==='s4').epic,'Epic A');
     edit();const rich=q('.product-info-dialog [data-info-field="description"]');rich.innerHTML='<p>Epic details</p>';rich.dispatchEvent(new t.w.Event('input',{bubbles:true}));edit();close();
     assert.equal(t.saved().epicDetails['["Same product","Epic A"]'].description,'<p>Epic details</p>');
     q('[data-task-id="s1"] [data-task-info]').click();assert.equal(q('[data-story-product-label]').textContent,'Renamed product');assert.equal(q('[data-story-epic-label]').textContent,'Renamed epic');edit();rename('Renamed story');close();
     assert.equal(q('[data-task-id="s1"] .task-name').value,'Renamed story');assert.equal(q('[data-task-id="s1"] .bar-name').textContent,'Renamed story');
-    q('#next').click();assert.equal(q('[data-product-summary="Same product"] .product-summary-name').textContent,'Renamed product');assert.equal(q('[data-task-id="s4"] [data-story-fields]').textContent,'Renamed epic');
+    q('#next').click();assert.equal(q('[data-product-summary="Same product"] .product-summary-name').textContent,'Renamed product');assert.equal(qa('.epic-summary').find(r=>r.dataset.epicSummary==='["Same product","Epic A"]').querySelector('.product-summary-name').textContent,'Renamed epic');
     q('#addTask').click();assert.equal(q('#storyProduct').selectedOptions[0].textContent,'Renamed product');assert.equal(q('#storyEpic').selectedOptions[0].textContent,'Renamed epic');q('#cancelStoryDialog').click();
     assert.deepEqual(JSON.parse(t.local.getItem(seasonKey)),seasonPlan);
   }finally{t.dom.window.close();}
@@ -128,4 +128,39 @@ test('Epic share links use stable identity; metadata and rename survive cloud ro
     assert.equal(changes.length,1);assert.equal(changes[0].kind,'epic');
     assert.equal(core.toPlan(after).epicDetails['["Same product","Epic A"]'].name,'New epic');assert.equal(core.undoChanges(before,after)[0].action,'delete');
   }finally{t.dom.window.close();}
+});
+test('Story leader is a single responsible participant, appears by first name in the bar, and counts once in allocation',()=>{
+  const t=setup(),season=setup({mode:'season'});try{
+    assert.equal(t.qa('[data-story-fields]').length,0);
+    assert.equal(t.q('[data-task-id="s1"] .product-line').textContent.trim(),'Не назначено');
+    assert.equal(t.q('[data-task-id="s1"] .unassigned-label').hidden,true);
+    assert.equal(t.q('#leaderControl').hidden,false);
+    assert.equal(t.qa('#taskLeader option').length,13);
+    assert.equal(t.q('#taskLeader').value,'');
+    t.change(t.q('#taskLeader'),'sa');
+    let task=t.saved().tasks.find(x=>x.id==='s1');
+    assert.equal(task.leader,'sa');assert.deepEqual(task.assignments,[{id:'sa',pct:60}]);
+    assert.equal(t.q('[data-task-id="s1"] .bar-leader').textContent,'Сергей');
+    assert.equal(t.q('[data-task-id="s1"] .bar-leader').hidden,false);
+    t.change(t.q('#taskLeader'),'my');
+    task=t.saved().tasks.find(x=>x.id==='s1');
+    assert.equal(task.leader,'my');assert.deepEqual(task.assignments,[{id:'sa',pct:60},{id:'my',pct:50}]);
+    assert.equal(t.q('[data-task-id="s1"] .bar-leader').textContent,'Мария');
+    assert.equal(t.q('[data-member="my"] .load-value').textContent,'50%');
+    t.q('#allocations [data-remove="my"]').click();
+    task=t.saved().tasks.find(x=>x.id==='s1');
+    assert.equal(task.leader,'');assert.deepEqual(task.assignments,[{id:'sa',pct:60}]);
+    assert.equal(t.q('#taskLeader').value,'');assert.equal(t.q('[data-task-id="s1"] .bar-leader').hidden,true);
+    t.q('[data-task-id="s2"] .task-name').focus();assert.equal(t.q('#taskLeader').value,'');
+    assert.equal(season.q('#leaderControl').hidden,true);assert.equal(season.qa('.bar-leader').length,0);
+    assert.deepEqual(JSON.parse(t.local.getItem(seasonKey)),seasonPlan);
+  }finally{t.dom.window.close();season.dom.window.close();}
+});
+test('Leader metadata and assignment are patched and undone together; a regular assignee remains independent',()=>{
+  const tasks=[story('s1','A',0,2)],before=core.toEntities({tasks,trash:[],productColors:{}});
+  const next=tasks.map(t=>({...t,leader:'my',assignments:[...t.assignments,{id:'my',pct:50}]}));
+  const after=core.toEntities({tasks:next,trash:[],productColors:{}}),patch=core.diffEntities(before,after);
+  assert.equal(patch.length,1);assert.deepEqual(patch[0].patches,[{path:['assignments','my'],value:50},{path:['leader'],value:'my'}]);
+  const roundtrip=core.toPlan(after);assert.equal(roundtrip.tasks[0].leader,'my');
+  const undo=core.undoChanges(before,after);assert.deepEqual(undo[0].patches,[{path:['assignments','my'],remove:true},{path:['leader'],remove:true}]);
 });
