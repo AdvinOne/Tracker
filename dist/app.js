@@ -33,7 +33,7 @@ function cleanTask(t){
   if(isSprint&&Object.hasOwn(task,'leader')&&!task.assignments.some(a=>a.id===task.leader))task.leader='';
   return task;
 }
-let tasks=[],otherSprintTasks=[],trash=[],activeTaskId=null;
+let tasks=[],otherSprintTasks=[],trash=[],activeTaskId=null,sprintAssignmentTaskId=null;
 function allTasks(){return isSprint?[...otherSprintTasks,...tasks]:tasks}
 function setPeriodTasks(list){
   if(isSprint){tasks=list.filter(t=>t.sprintStart===sprintStart);otherSprintTasks=list.filter(t=>t.sprintStart!==sprintStart);}
@@ -67,6 +67,7 @@ try{
 let cloud=null,cloudApplying=false,cloudDeferred=false;
 let base=0,selected=0;
 function currentTask(){return tasks.find(t=>t.id===activeTaskId)}
+function allocationTask(){return isSprint?tasks.find(t=>t.id===sprintAssignmentTaskId):currentTask()}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function person(id){return team.find(p=>p.id===id)}
 function av(p){return `<div class="avatar" style="background:${p.color}">${p.first[0]}${p.last[0]}</div>`}
@@ -78,7 +79,7 @@ function persist(shared=true){
   try{localStorage.setItem(key,JSON.stringify({year,tasks:planTasks,trash,activeTaskId,productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails),...(isSprint?{epicDetails:Object.fromEntries(epicDetails)}:{}),hiddenProducts:[...hiddenProducts],hiddenPriorities:[...hiddenPriorities]}))}catch{}
   if(shared&&cloud&&!cloudApplying){
     const input=document.activeElement,row=input?.closest('[data-task-id]');
-    cloud.actionKey=input?.dataset.infoField?`${productInfo.kind}:${productInfo.product}:${input.dataset.infoField}`:input?.dataset.field?`task:${row?.dataset.taskId}:${input.dataset.field}`:input?.dataset.kind?`allocation:${activeTaskId}:${input.closest('[data-person]')?.dataset.person}`:input?.dataset.productColor!==undefined?`color:${input.dataset.productColor}`:null;
+    cloud.actionKey=input?.dataset.infoField?`${productInfo.kind}:${productInfo.product}:${input.dataset.infoField}`:input?.dataset.field?`task:${row?.dataset.taskId}:${input.dataset.field}`:input?.dataset.kind?`allocation:${allocationTask()?.id}:${input.closest('[data-person]')?.dataset.person}`:input?.dataset.productColor!==undefined?`color:${input.dataset.productColor}`:null;
     cloud.capture({tasks:planTasks,trash,productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails),...(isSprint?{epicDetails:Object.fromEntries(epicDetails)}:{})});
   }
 }
@@ -309,13 +310,14 @@ function renderDerived(){
     row.querySelector('[data-delete]').setAttribute('aria-label',`Удалить задачу ${t.name||'Без названия'}`);
   }
   priorityPicker?.refresh();
-  $('selectedTaskName').textContent=currentTask()?.name||'Без названия';
-  if(isSprint){const select=$('taskLeader');select.disabled=!currentTask();if(document.activeElement!==select)select.value=currentTask()?.leader||'';}
-  document.querySelector('.detail-panel').hidden=!currentTask();
+  const assignedTask=allocationTask();
+  $('selectedTaskName').textContent=assignedTask?.name||'Без названия';
+  if(isSprint){const select=$('taskLeader');select.disabled=!assignedTask;if(document.activeElement!==select)select.value=assignedTask?.leader||'';}
+  document.querySelector('.detail-panel').hidden=!assignedTask;
 }
 function renderAllocations(){
-  const state=currentTask();
-  $('allocations').dataset.taskId=activeTaskId||'';
+  const state=allocationTask();
+  $('allocations').dataset.taskId=state?.id||'';
   if(isSprint)$('taskLeader').value=state?.leader||'';
   $('allocations').innerHTML=state?groups.map(([role,label])=>{const assigned=state.assignments.filter(a=>person(a.id).role===role);if(!assigned.length)return '';return `<section class="allocation-group" aria-label="${label}"><div class="allocation-group-label">${role}</div>${assigned.map(a=>{const p=person(a.id);return `<div class="allocation-row" data-person="${a.id}"><div class="allocation-person">${av(p)}<div>${p.first} ${p.last}</div></div><div class="allocation-input"><input type="range" min="0" max="100" step="5" value="${a.pct}" data-kind="range" aria-label="Загрузка ${p.first}"><div class="percent-box"><input type="number" min="0" max="100" value="${a.pct}" data-kind="number" aria-label="Процент загрузки ${p.first}"><span>%</span></div></div><button class="remove-person" data-remove="${a.id}" aria-label="Убрать ${p.first}">×</button></div>`}).join('')}</section>`}).join(''):'';
   renderDerived();
@@ -376,24 +378,24 @@ $('taskRows').addEventListener('change',e=>{
   tasks.forEach(task=>$('taskRows').append(rows.get(task.id)));
   renderDerived();persist();
 });
-$('allocations').addEventListener('input',e=>{if(!e.target.dataset.kind)return;const state=currentTask();if(!state)return;const row=e.target.closest('[data-person]'),a=state.assignments.find(a=>a.id===row.dataset.person);a.pct=Math.max(0,Math.min(100,Number(e.target.value)||0));for(const input of row.querySelectorAll('input'))if(input!==e.target)input.value=a.pct;save()});
-$('allocations').addEventListener('change',e=>{if(e.target.dataset.kind)e.target.value=currentTask().assignments.find(a=>a.id===e.target.closest('[data-person]').dataset.person).pct});
-$('allocations').onclick=e=>{const btn=e.target.closest('[data-remove]');if(btn){const state=currentTask();if(!state)return;state.assignments=state.assignments.filter(a=>a.id!==btn.dataset.remove);if(isSprint&&state.leader===btn.dataset.remove)state.leader='';renderAllocations();save()}};
+$('allocations').addEventListener('input',e=>{if(!e.target.dataset.kind)return;const state=allocationTask();if(!state)return;const row=e.target.closest('[data-person]'),a=state.assignments.find(a=>a.id===row.dataset.person);if(!a)return;a.pct=Math.max(0,Math.min(100,Number(e.target.value)||0));for(const input of row.querySelectorAll('input'))if(input!==e.target)input.value=a.pct;save()});
+$('allocations').addEventListener('change',e=>{if(e.target.dataset.kind){const a=allocationTask()?.assignments.find(a=>a.id===e.target.closest('[data-person]').dataset.person);if(a)e.target.value=a.pct;}});
+$('allocations').onclick=e=>{const btn=e.target.closest('[data-remove]');if(btn){const state=allocationTask();if(!state)return;state.assignments=state.assignments.filter(a=>a.id!==btn.dataset.remove);if(isSprint&&state.leader===btn.dataset.remove)state.leader='';renderAllocations();save()}};
 function assignTaskLeader(id){
-  const task=currentTask();if(!isSprint||!task||(id&&!person(id))||(task.leader||'')===id)return;
+  const task=allocationTask();if(!isSprint||!task||(id&&!person(id))||(task.leader||'')===id)return;
   cloud?.endAction();
   if(id&&!task.assignments.some(a=>a.id===id))task.assignments.push({id,pct:50});
   task.leader=id;
   $('personPicker').hidden=true;renderAllocations();persist();cloud?.endAction();
 }
 function options(){
-  const state=currentTask();if(!state)return;
+  const state=allocationTask();if(!state)return;
   const q=$('personSearch').value.toLowerCase(),people=team.filter(p=>!state.assignments.some(a=>a.id===p.id)&&`${p.first} ${p.last} ${p.role}`.toLowerCase().includes(q));
   $('personOptions').innerHTML=groups.map(([role,label])=>{const members=people.filter(p=>p.role===role);if(!members.length)return '';return `<div class="picker-group-label" title="${label}">${role}</div>${members.map(p=>`<button data-add="${p.id}">${esc(p.first)} ${esc(p.last)}</button>`).join('')}`}).join('')||'<p style="padding:12px">Участники не найдены</p>';
 }
-$('addPerson').onclick=()=>{if(!currentTask())return;$('personPicker').hidden=!$('personPicker').hidden;options();if(!$('personPicker').hidden)$('personSearch').focus()};
+$('addPerson').onclick=()=>{if(!allocationTask())return;$('personPicker').hidden=!$('personPicker').hidden;options();if(!$('personPicker').hidden)$('personSearch').focus()};
 $('personSearch').oninput=options;
-$('personOptions').onclick=e=>{const id=e.target.closest('[data-add]')?.dataset.add,state=currentTask();if(id&&state&&!state.assignments.some(a=>a.id===id)){state.assignments.push({id,pct:50});$('personPicker').hidden=true;renderAllocations();save()}};
+$('personOptions').onclick=e=>{const id=e.target.closest('[data-add]')?.dataset.add,state=allocationTask();if(id&&state&&!state.assignments.some(a=>a.id===id)){state.assignments.push({id,pct:50});$('personPicker').hidden=true;renderAllocations();save()}};
 document.addEventListener('click',e=>{if(!e.target.closest('.add-person'))$('personPicker').hidden=true});document.addEventListener('keydown',e=>{if(e.key==='Escape')$('personPicker').hidden=true});
 $('summarySprint').onchange=e=>{selected=+e.target.value;base=Math.floor(selected/visibleSprints)*visibleSprints;renderTimeline()};
 $('sprints').onclick=e=>{const cell=e.target.closest('[data-sprint]');if(cell){selected=+cell.dataset.sprint;renderTimeline()}};
@@ -707,7 +709,7 @@ function applyCloudPlan(plan){
       const task=tasks.find(t=>t.id===row.dataset.taskId);
       for(const input of row.querySelectorAll('[data-field]'))if(document.activeElement!==input)input.value=task[input.dataset.field];
     }
-    const editingAllocation=$('allocations').contains(document.activeElement);
+    const editingAllocation=$('allocations').contains(document.activeElement)||(isSprint&&document.activeElement===$('taskLeader'));
     if(!editingAllocation)renderAllocations();else renderDerived();
 
     persist();
@@ -776,6 +778,7 @@ const productInfo=new ProductInfo({
   ...(isSprint?{readTitle:readInfoTitle,rename:renameInfo}:{}),
   end:()=>cloud?.endAction(),
   closed:()=>{
+    if(isSprint)setSprintAssignmentContext(null);
     if(!document.querySelector('main').hidden&&(new URLSearchParams(location.hash.slice(1)).has('task')||new URLSearchParams(location.hash.slice(1)).has('product')||new URLSearchParams(location.hash.slice(1)).has('epic'))){
       history.replaceState(null,'',location.pathname+location.search);sharedRouteHandled=null;
     }
@@ -864,13 +867,20 @@ function renderStoryInfo(task){
   meta.hidden=!task;
   if(task){meta.querySelector('[data-story-product-label]').textContent=productLabel(task.product);meta.querySelector('[data-story-epic-label]').textContent=epicLabel(task.product,task.epic);}
 }
-function openTaskInfo(task,trigger){
-  renderStoryInfo(task);productInfo.open(task.id,trigger,{kind:'task',title:task.name||'Без названия'});
+function setSprintAssignmentContext(task){
+  if(!isSprint)return;
+  sprintAssignmentTaskId=task?.id??null;
+  $('personPicker').hidden=true;
+  if(task){assigneesCollapsed=false;renderAssigneeCollapse();}
+  renderAllocations();
 }
-function openProductInfo(name,trigger){renderStoryInfo(null);productInfo.open(name,trigger,{title:productLabel(name)||'Без продукта'});}
+function openTaskInfo(task,trigger){
+  renderStoryInfo(task);setSprintAssignmentContext(task);productInfo.open(task.id,trigger,{kind:'task',title:task.name||'Без названия'});
+}
+function openProductInfo(name,trigger){renderStoryInfo(null);setSprintAssignmentContext(null);productInfo.open(name,trigger,{title:productLabel(name)||'Без продукта'});}
 function openEpicInfo(key,trigger){
   const pair=parseEpicKey(key);if(!pair)return;
-  renderStoryInfo(null);productInfo.open(key,trigger,{kind:'epic',title:epicLabel(...pair)});
+  renderStoryInfo(null);setSprintAssignmentContext(null);productInfo.open(key,trigger,{kind:'epic',title:epicLabel(...pair)});
 }
 function readInfoTitle(key,kind){
   if(kind==='task')return tasks.find(t=>t.id===key)?.name;
@@ -901,6 +911,9 @@ if(isSprint){
   const meta=document.createElement('div');meta.className='story-info-context';meta.hidden=true;
   meta.innerHTML='<div><span>Продукт</span><b data-story-product-label></b></div><div><span>Эпик</span><b data-story-epic-label></b></div><button class="sheet-button" type="button">Изменить</button>';
   productInfo.dialog.querySelector('.product-info-heading').after(meta);
+  const assignmentPanel=document.querySelector('.detail-panel');
+  assignmentPanel.classList.add('sprint-info-assignments');assignmentPanel.hidden=true;
+  meta.after(assignmentPanel);
   meta.querySelector('button').onclick=()=>{const task=tasks.find(t=>t.id===productInfo.product);if(task)openStoryEditor(task);};
   $('storyProduct').onchange=()=>{$('newStoryProduct').value='';updateStoryProduct();};
   $('newStoryProduct').addEventListener('change',()=>populateStoryEpics());

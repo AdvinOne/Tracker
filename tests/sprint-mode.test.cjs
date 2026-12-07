@@ -134,6 +134,10 @@ test('Story leader is a single responsible participant, appears by first name in
     assert.equal(t.qa('[data-story-fields]').length,0);
     assert.equal(t.q('[data-task-id="s1"] .product-line').textContent.trim(),'Не назначено');
     assert.equal(t.q('[data-task-id="s1"] .unassigned-label').hidden,true);
+    assert.equal(t.q('.plan .detail-panel'),null);
+    assert.equal(t.q('.product-info-dialog .detail-panel').hidden,true);
+    t.q('[data-task-id="s1"] [data-task-info]').click();
+    assert.equal(t.q('.product-info-dialog .detail-panel').hidden,false);
     assert.equal(t.q('#leaderControl').hidden,false);
     assert.equal(t.qa('#taskLeader option').length,13);
     assert.equal(t.q('#taskLeader').value,'');
@@ -151,7 +155,8 @@ test('Story leader is a single responsible participant, appears by first name in
     task=t.saved().tasks.find(x=>x.id==='s1');
     assert.equal(task.leader,'');assert.deepEqual(task.assignments,[{id:'sa',pct:60}]);
     assert.equal(t.q('#taskLeader').value,'');assert.equal(t.q('[data-task-id="s1"] .bar-leader').hidden,true);
-    t.q('[data-task-id="s2"] .task-name').focus();assert.equal(t.q('#taskLeader').value,'');
+    t.q('.product-info-dialog .product-info-close').click();
+    t.q('[data-task-id="s2"] [data-task-info]').click();assert.equal(t.q('#taskLeader').value,'');
     assert.equal(season.q('#leaderControl').hidden,true);assert.equal(season.qa('.bar-leader').length,0);
     assert.deepEqual(JSON.parse(t.local.getItem(seasonKey)),seasonPlan);
   }finally{t.dom.window.close();season.dom.window.close();}
@@ -163,4 +168,30 @@ test('Leader metadata and assignment are patched and undone together; a regular 
   assert.equal(patch.length,1);assert.deepEqual(patch[0].patches,[{path:['assignments','my'],value:50},{path:['leader'],value:'my'}]);
   const roundtrip=core.toPlan(after);assert.equal(roundtrip.tasks[0].leader,'my');
   const undo=core.undoChanges(before,after);assert.deepEqual(undo[0].patches,[{path:['assignments','my'],remove:true},{path:['leader'],remove:true}]);
+});
+test('Sprint assignment controls belong to the opened story, not to the selected timeline row, and disappear for groups',()=>{
+  const t=setup(),season=setup({mode:'season'});try{
+    assert.ok(season.q('.plan .detail-panel'));assert.equal(season.q('.product-info-dialog .detail-panel'),null);
+    assert.equal(t.q('.plan .detail-panel'),null);assert.equal(t.q('.sprint-info-assignments').hidden,true);
+    assert.equal(t.q('.task-row.is-active').dataset.taskId,'s1');
+    t.q('[data-task-id="s2"] [data-task-info]').click();
+    assert.equal(t.q('.task-row.is-active').dataset.taskId,'s1');
+    assert.equal(t.q('#allocations').dataset.taskId,'s2');assert.equal(t.q('#assigneesBody').hidden,false);
+    t.change(t.q('#taskLeader'),'my');
+    t.q('#addPerson').click();t.q('#personOptions [data-add="aa"]').click();
+    const input=t.q('#allocations [data-person="aa"] [data-kind="range"]');
+    input.value='75';input.dispatchEvent(new t.w.Event('input',{bubbles:true}));
+    const plan=t.saved();
+    assert.equal(plan.tasks.find(x=>x.id==='s1').leader,undefined);
+    assert.deepEqual(plan.tasks.find(x=>x.id==='s1').assignments,[{id:'sa',pct:60}]);
+    assert.equal(plan.tasks.find(x=>x.id==='s2').leader,'my');
+    assert.deepEqual(plan.tasks.find(x=>x.id==='s2').assignments,[{id:'sa',pct:60},{id:'my',pct:50},{id:'aa',pct:75}]);
+    assert.equal(t.q('[data-task-id="s2"] .bar-leader').textContent,'Мария');
+    t.q('.product-info-dialog .product-info-close').click();
+    assert.equal(t.q('.sprint-info-assignments').hidden,true);
+    t.q('[data-product-summary="Same product"] [data-product-info]').click();
+    assert.equal(t.q('.sprint-info-assignments').hidden,true);
+    t.q('.product-info-dialog .product-info-close').click();
+    t.qa('[data-epic-info]')[0].click();assert.equal(t.q('.sprint-info-assignments').hidden,true);
+  }finally{t.dom.window.close();season.dom.window.close();}
 });

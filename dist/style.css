@@ -434,3 +434,19 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 .leader-control{display:flex;align-items:center;gap:8px;margin:2px 0 7px;font-size:11px}
 .leader-control label{font-weight:600;color:#52674c}
 .leader-control select{max-width:240px;min-width:145px;border:1px solid #dce3d6;background:#fbfdf8;color:#3e5138;border-radius:4px;padding:4px 7px;font-size:11px}
+
+/* Only sprint assignments live in the story's information window. */
+.product-info-dialog .sprint-info-assignments{padding:12px 24px 14px;background:#fff;border:0;border-bottom:1px solid #e8ece3}
+.product-info-dialog .sprint-info-assignments.is-collapsed{padding:10px 24px}
+.sprint-info-assignments .detail-heading{margin-bottom:8px}
+.sprint-info-assignments.is-collapsed .detail-heading{margin-bottom:0}
+.sprint-info-assignments .detail-heading h2{font-size:12px;font-weight:600;color:#2c3828}
+.sprint-info-assignments .selected-task-name{display:none}
+.sprint-info-assignments .leader-control{margin:3px 0 9px}
+.sprint-info-assignments #allocations{grid-template-columns:1fr;gap:5px;max-height:none;overflow:visible}
+.sprint-info-assignments .allocation-group .allocation-row{grid-template-columns:minmax(120px,1fr) minmax(95px,200px) 20px;gap:9px}
+.sprint-info-assignments .allocation-person{min-width:0}
+.sprint-info-assignments .allocation-person>div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sprint-info-assignments .add-person{margin-top:8px}
+.sprint-info-assignments .person-picker{position:relative;top:auto;bottom:auto;left:0;width:100%;max-width:330px;margin-top:5px;box-shadow:none}
+@media(max-width:450px){.product-info-dialog .sprint-info-assignments{padding:10px 16px}.sprint-info-assignments .allocation-group .allocation-row{grid-template-columns:minmax(90px,1fr) minmax(75px,1fr) 18px;gap:6px}}
