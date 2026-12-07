@@ -382,12 +382,9 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 .plan-modes a:hover{background:#f0f4eb}
 .sprint-dates{display:flex;align-items:center;gap:4px;padding:0 3px;white-space:nowrap;color:#6c7c65;font-size:10px}
 .sprint-dates input{border:1px solid #dfe5db;border-radius:3px;background:#fff;padding:4px 3px;color:#50644c;font-size:10px;min-width:0}
-.sprint-mode .months{grid-template-columns:repeat(2,minmax(0,1fr))}
-.sprint-mode .sprints,.sprint-mode .grid{grid-template-columns:repeat(14,minmax(0,1fr))}
-.sprint-mode .timeline::before{background-size:calc(100% / 14) 100%}
-.sprint-mode .sprint-cell.weekend,.sprint-mode .grid>div.weekend{background:#f2f4ef}
-.sprint-mode .sprint-cell.weekend.selected,.sprint-mode .grid>div.weekend.selected{background:#e9efdf}
-.sprint-mode .sprint-cell.weekend b{color:#82917b}
+.sprint-mode .months{grid-template-columns:repeat(10,minmax(0,1fr))}
+.sprint-mode .sprints,.sprint-mode .grid{grid-template-columns:repeat(10,minmax(0,1fr))}
+.sprint-mode .timeline::before{background-image:var(--week-break-gradient,linear-gradient(transparent,transparent)),linear-gradient(to right,transparent calc(100% - 1px),#edf0e9 calc(100% - 1px));background-size:100% 100%,calc(100% / 10) 100%}
 .sprint-mode .sprint-cell b{font-size:11px}
 .sprint-mode .epic-summary{height:22px;min-height:22px;background:color-mix(in srgb,var(--product-color) 2%,white);border-top:0}
 .sprint-mode .epic-summary .product-summary-label{padding-left:26px;gap:6px;background:color-mix(in srgb,var(--product-color) 3%,white);font-weight:500}
@@ -454,3 +451,7 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 /* Sprint day headers show dates only; team capacity is a single period total. */
 .sprint-mode .sprint-cell{padding-bottom:5px}
 .sprint-mode #summaryPeriod{color:#6f8368;font-size:10px;white-space:nowrap}
+
+/* A narrow gutter marks the skipped weekend; all ten grid cells are working days. */
+.sprint-mode .months>.week-break,.sprint-mode .sprints>.week-break,.sprint-mode .grid>.week-break{border-left:4px solid #dce5d6}
+.sprint-mode .task-row.is-weekend-only .task-bar{border-style:dashed;opacity:.72}

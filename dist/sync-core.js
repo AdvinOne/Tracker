@@ -128,6 +128,30 @@
     const dates=new Map(selected.map(t=>[t.id,{start:t.start+d,end:t.end+d}]));
     return tasks.map(t=>{const next=dates.get(t.id);return next&&(t.start!==next.start||t.end!==next.end)?{...t,...next}:t;});
   }
+  // Sprint dates remain calendar offsets in storage. The working grid projects only
+  // Monday–Friday, so existing dates are not silently rewritten when the view changes.
+  function workingRange(start,end,slots){
+    const indexes=slots.map((offset,index)=>({offset,index})).filter(x=>x.offset>=start&&x.offset<=end);
+    if(indexes.length)return {start:indexes[0].index,end:indexes.at(-1).index,count:indexes.length};
+    // Legacy weekend-only stories stay visible at the next available workday (or
+    // the last workday of the period), marked with zero working days until moved.
+    const next=slots.findIndex(offset=>offset>=start),index=next<0?slots.length-1:next;
+    return {start:index,end:index,count:0};
+  }
+  function moveWorkingTaskDates(tasks,origins,delta,slots){
+    const live=new Set(tasks.map(t=>t.id)),selected=origins.filter(t=>live.has(t.id)).map(t=>({...t,range:workingRange(t.start,t.end,slots)}));
+    if(!selected.length||!slots.length)return tasks;
+    const d=Math.max(-Math.min(...selected.map(t=>t.range.start)),Math.min(slots.length-1-Math.max(...selected.map(t=>t.range.end)),Math.round(delta)));
+    const dates=new Map(selected.map(t=>[t.id,d===0?{start:t.start,end:t.end}:{start:slots[t.range.start+d],end:slots[t.range.end+d]}]));
+    return tasks.map(t=>{const next=dates.get(t.id);return next&&(t.start!==next.start||t.end!==next.end)?{...t,...next}:t;});
+  }
+  function resizeWorkingTaskDates(start,end,edge,delta,slots){
+    if(!delta||!slots.length)return {start,end};
+    const range=workingRange(start,end,slots);
+    const from=edge==='left'?Math.max(0,Math.min(range.end,range.start+delta)):range.start;
+    const to=edge==='right'?Math.max(range.start,Math.min(slots.length-1,range.end+delta)):range.end;
+    return {start:slots[from],end:slots[to]};
+  }
   const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   function pathValue(entity,path){return path.reduce((value,key)=>value?.[key],entity?.payload);}
   function undoChanges(before,after){
@@ -167,6 +191,6 @@
     peek(){return this.entries.at(-1);}
     pop(){this.key=null;return this.entries.pop();}
   }
-  const api={toEntities,diffEntities,applyOperation,toPlan,groupProductTasks,groupEpicTasks,reorderProductTasks,UndoHistory,undoChanges,summarizeProducts,taskRange,moveTaskDates,priorityKey};
+  const api={toEntities,diffEntities,applyOperation,toPlan,groupProductTasks,groupEpicTasks,reorderProductTasks,UndoHistory,undoChanges,summarizeProducts,taskRange,moveTaskDates,workingRange,moveWorkingTaskDates,resizeWorkingTaskDates,priorityKey};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.TrackerSyncCore=api;
 })(globalThis);

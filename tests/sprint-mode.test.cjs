@@ -19,14 +19,15 @@ function setup({mode='sprint',data=sprintPlan,cloud=false,hash=''}={}){
   for(const f of ['sync-core.js','product-info.js','priorities.js','app.js'])w.eval(fs.readFileSync('dist/'+f,'utf8'));
   return {dom,w,d,local,q:s=>d.querySelector(s),qa:s=>[...d.querySelectorAll(s)],saved:()=>JSON.parse(local.getItem(sprintKey)),change:(element,value)=>{element.value=value;element.dispatchEvent(new w.Event('change',{bubbles:true}));},submit:()=>d.querySelector('#storyForm').dispatchEvent(new w.Event('submit',{cancelable:true,bubbles:true}))};
 }
-test('Sprint calendar is exactly 14 days, independently switches saved periods, and never touches the season plan',()=>{
+test('Sprint calendar keeps 14 calendar dates but shows ten workdays, with breaks between workweeks',()=>{
   const t=setup();try{
-    assert.equal(t.qa('.sprint-cell').length,14);assert.equal(t.q('#sprintStart').value,start);assert.equal(t.q('#sprintEnd').value,'2026-12-20');assert.equal(t.qa('.sprint-cell.weekend').length,4);
+    assert.equal(t.qa('.sprint-cell').length,10);assert.equal(t.q('#sprintStart').value,start);assert.equal(t.q('#sprintEnd').value,'2026-12-20');assert.equal(t.qa('.sprint-cell.week-break').length,1);
+    assert.deepEqual(t.qa('.sprint-cell').map(x=>Number(x.dataset.sprint)),[0,1,2,3,4,7,8,9,10,11]);
     assert.equal(t.qa('.task-row').length,4);assert.equal(t.q('[data-task-id="season"]'),null);assert.equal(t.q('[data-task-id="s4"]'),null);
     t.q('#next').click();assert.equal(t.q('#sprintStart').value,'2026-12-21');assert.deepEqual(t.qa('.task-row').map(x=>x.dataset.taskId),['s4']);
     t.q('#prev').click();assert.equal(t.qa('.task-row').length,4);assert.equal(t.saved().tasks.length,5);
-    t.change(t.q('#sprintStart'),'2026-12-28');assert.equal(t.q('#sprintEnd').value,'2027-01-10');assert.equal(t.qa('.sprint-cell b').at(-1).textContent,'10');
-    t.change(t.q('#sprintEnd'),'2027-02-02');assert.equal(t.q('#sprintStart').value,'2027-01-20');assert.equal(t.qa('.sprint-cell').length,14);
+    t.change(t.q('#sprintStart'),'2026-12-28');assert.equal(t.q('#sprintEnd').value,'2027-01-10');assert.equal(t.qa('.sprint-cell b').at(-1).textContent,'8');
+    t.change(t.q('#sprintEnd'),'2027-02-02');assert.equal(t.q('#sprintStart').value,'2027-01-20');assert.equal(t.qa('.sprint-cell').length,10);assert.equal(t.qa('.sprint-cell.week-break').length,2);
     assert.deepEqual(JSON.parse(t.local.getItem(seasonKey)),seasonPlan);
   }finally{t.dom.window.close();}
 });
@@ -53,16 +54,16 @@ test('Empty sprint starts empty and supports creating first product, epic and st
     assert.equal(t.qa('.task-row').length,1);assert.equal(t.qa('.epic-summary').length,1);assert.equal(t.saved().tasks[0].product,'First product');
   }finally{t.dom.window.close();}
 });
-test('Sprint allocation sums each story once regardless of dates or filters, and group moves stop at day 14',()=>{
+test('Sprint allocation sums each story once regardless of dates or filters, and group moves stop at the last workday',()=>{
   const t=setup(),season=setup({mode:'season'});try{
     assert.equal(t.q('#teamCount').textContent,season.q('#teamCount').textContent);assert.equal(t.qa('[data-member]').length,12);
     assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');
     assert.equal(t.q('#summarySprint').hidden,true);assert.equal(t.q('#summaryPeriod').textContent,'За спринт: 7 дек – 20 дек');
     assert.equal(t.qa('#sprints .sprint-load').length,0);
-    t.q('[data-sprint="13"]').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');
+    t.q('[data-sprint="11"]').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');
     t.q('[data-product-toggle="Same product"]').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');assert.equal(t.q('[data-task-id="s1"]').hidden,true);
     t.q('[data-product-toggle="Same product"]').click();
-    const bar=t.q('[data-task-id="s3"] .task-bar');for(let i=0;i<15;i++)bar.dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));assert.equal(t.saved().tasks.find(x=>x.id==='s3').end,13);
+    const bar=t.q('[data-task-id="s3"] .task-bar');for(let i=0;i<15;i++)bar.dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));assert.equal(t.saved().tasks.find(x=>x.id==='s3').end,11);
     assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');
     t.q('#next').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'60%');
     assert.equal(t.q('#summaryPeriod').textContent,'За спринт: 21 дек – 3 янв');
@@ -201,4 +202,36 @@ test('Sprint assignment controls belong to the opened story, not to the selected
     t.q('.product-info-dialog .product-info-close').click();
     t.qa('[data-epic-info]')[0].click();assert.equal(t.q('.sprint-info-assignments').hidden,true);
   }finally{t.dom.window.close();season.dom.window.close();}
+});
+test('Working day projection preserves existing calendar dates and skips weekends when moving or resizing stories',()=>{
+  const slots=[0,1,2,3,4,7,8,9,10,11];
+  assert.deepEqual(core.workingRange(4,7,slots),{start:4,end:5,count:2});
+  assert.deepEqual(core.workingRange(5,6,slots),{start:5,end:5,count:0});
+  assert.deepEqual(core.workingRange(12,13,slots),{start:9,end:9,count:0});
+  const tasks=[story('s1','Epic A',4,7),story('s2','Epic A',8,9)];
+  const moved=core.moveWorkingTaskDates(tasks,tasks,1,slots);
+  assert.deepEqual(moved.map(x=>[x.start,x.end]),[[7,8],[9,10]]);
+  const clamped=core.moveWorkingTaskDates(tasks,tasks,50,slots);
+  assert.deepEqual(clamped.map(x=>[x.start,x.end]),[[8,9],[10,11]]);
+  assert.deepEqual(core.moveWorkingTaskDates(moved,tasks,0,slots),tasks);
+  assert.deepEqual(core.resizeWorkingTaskDates(4,4,'right',1,slots),{start:4,end:7});
+  assert.deepEqual(core.resizeWorkingTaskDates(7,7,'left',-1,slots),{start:4,end:7});
+  assert.deepEqual(core.resizeWorkingTaskDates(4,6,'right',0,slots),{start:4,end:6});
+});
+test('Sprint bars count working days only; weekend-only legacy tasks remain visible with zero days until moved',()=>{
+  const data={...sprintPlan,tasks:[story('s1','Epic A',4,7),story('s2','Epic A',5,6)]};
+  const t=setup({data});try{
+    assert.equal(t.q('[data-task-id="s1"] .bar-duration').textContent,'2 дн.');
+    assert.equal(t.q('[data-task-id="s2"] .bar-duration').textContent,'0 дн.');
+    assert.equal(t.q('[data-task-id="s2"]').classList.contains('is-weekend-only'),true);
+    assert.deepEqual(t.saved().tasks.map(x=>[x.start,x.end]),[[4,7],[5,6]]);
+    t.q('[data-task-id="s1"] .task-bar').dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+    assert.deepEqual(t.saved().tasks.filter(x=>x.id==='s1').map(x=>[x.start,x.end]),[[7,8]]);
+    assert.equal(t.q('[data-task-id="s1"] .bar-duration').textContent,'2 дн.');
+    t.q('[data-task-id="s2"] .task-bar').dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+    assert.equal(t.q('[data-task-id="s2"] .bar-duration').textContent,'1 дн.');
+    assert.equal(t.q('[data-task-id="s2"]').classList.contains('is-weekend-only'),false);
+    t.q('[data-sprint="7"]').click();t.q('#addTask').click();t.q('#storyName').value='Monday story';t.submit();
+    const created=t.saved().tasks.find(x=>x.name==='Monday story');assert.equal(created.start,7);assert.equal(created.end,7);
+  }finally{t.dom.window.close();}
 });

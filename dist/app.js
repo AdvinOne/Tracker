@@ -3,7 +3,7 @@ const team=[['sa','Сергей','Агапов','PO'],['ak','Алина','Коз
 const $=id=>document.getElementById(id);
 const year=2027;
 const isSprint=new URLSearchParams(location.search).get('mode')==='sprint';
-const totalSlots=isSprint?14:24,visibleSprints=isSprint?14:12,lastSlot=totalSlots-1;
+const totalSlots=isSprint?14:24,visibleSprints=isSprint?10:12,lastSlot=totalSlots-1;
 const key=isSprint?'rhythm-sprint-plan-v1':'rhythm-plan-2027-v2';
 const viewKey=name=>isSprint?name+'-sprint':name;
 const boardConfig=isSprint?{...TRACKER_CLOUD,scope:'sprint',entityTable:'tracker_sprint_entities',mutateRpc:'tracker_sprint_mutate',undoRpc:'tracker_sprint_undo'}:TRACKER_CLOUD;
@@ -20,8 +20,18 @@ let sprintStart=defaultSprintStart();
 if(isSprint)try{const stored=localStorage.getItem('rhythm-sprint-date-v1');if(validSprintDate(stored))sprintStart=stored;}catch{}
 function sprintDate(offset,start=sprintStart){const date=new Date(start+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+offset);return date;}
 const weekDays=['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
-function weekend(i){return isSprint&&[0,6].includes(sprintDate(i).getUTCDay())}
-function gridMarkup(){return Array.from({length:visibleSprints},(_,j)=>`<div class="${base+j===selected?'selected':''}${weekend(base+j)?' weekend':''}"></div>`).join('')}
+function workingOffsets(){return Array.from({length:14},(_,i)=>i).filter(i=>![0,6].includes(sprintDate(i).getUTCDay()));}
+function visibleOffsets(){return isSprint?workingOffsets():Array.from({length:visibleSprints},(_,j)=>base+j);}
+function weekBreak(slots,j){return isSprint&&j>0&&slots[j]-slots[j-1]>1;}
+function gridMarkup(){const slots=visibleOffsets();return slots.map((offset,j)=>`<div class="${offset===selected?'selected':''}${weekBreak(slots,j)?' week-break':''}"></div>`).join('')}
+function workingWeekGroups(slots){
+  const groups=[];
+  for(let j=0;j<slots.length;j++){if(j===0||weekBreak(slots,j))groups.push([]);groups.at(-1).push(slots[j]);}
+  return groups;
+}
+function workingRange(start,end,slots=workingOffsets()){return TrackerSyncCore.workingRange(start,end,slots);}
+function moveDates(list,origins,delta){return isSprint?TrackerSyncCore.moveWorkingTaskDates(list,origins,delta,workingOffsets()):TrackerSyncCore.moveTaskDates(list,origins,delta,lastSlot);}
+
 function groupTasks(list){return (isSprint?TrackerSyncCore.groupEpicTasks:TrackerSyncCore.groupProductTasks)(list)}
 
 let hadLocalPlan=false,hadCloudCache=false,hasPreCloudBackup=false;
@@ -65,7 +75,7 @@ try{
   else if(hadLocalPlan&&!hadCloudCache&&localPlanBeforeCloud.tasks.length){localStorage.setItem('rhythm-pre-cloud-backup-2027',JSON.stringify(localPlanBeforeCloud));hasPreCloudBackup=true;}
 }catch{}
 let cloud=null,cloudApplying=false,cloudDeferred=false;
-let base=0,selected=0;
+let base=0,selected=isSprint?workingOffsets()[0]:0;
 function currentTask(){return tasks.find(t=>t.id===activeTaskId)}
 function allocationTask(){return isSprint?tasks.find(t=>t.id===sprintAssignmentTaskId):currentTask()}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -174,8 +184,15 @@ function renderSummary(loads){
 }
 function renderTimeline(){
   $('prev').disabled=isSprint?!validSprintDate(dateISO(sprintDate(-14))):base===0;$('next').disabled=isSprint?!validSprintDate(dateISO(sprintDate(14))):base===totalSlots-visibleSprints;
-  $('months').innerHTML=isSprint?[0,7].map(i=>`<div>${sprintText(i).split(' ·')[0]} – ${sprintText(i+6).split(' ·')[0]}</div>`).join(''):Array.from({length:6},(_,i)=>`<div>${months[base/2+i]}</div>`).join('');
-  $('sprints').innerHTML=Array.from({length:visibleSprints},(_,j)=>{const i=base+j,date=isSprint?sprintDate(i):null;return `<div class="sprint-cell ${selected===i?'selected':''}${weekend(i)?' weekend':''}" data-sprint="${i}"><b title="${isSprint?sprintText(i):'Спринт '+(i+1)}">${isSprint?date.getUTCDate():'С'+(i+1)}</b><small>${isSprint?weekDays[date.getUTCDay()]:sprintText(i).split(' ·')[0]}</small>${isSprint?'':'<span class="sprint-overload" hidden role="img" aria-label="Есть участники с загрузкой больше 100%"></span><div class="sprint-load" role="progressbar" aria-label="Загрузка команды" aria-valuemin="0" aria-valuemax="100"><i class="sprint-load-fill"></i></div>'}</div>`}).join('');
+  const slots=visibleOffsets();
+  if(isSprint){
+    const groups=workingWeekGroups(slots);
+    $('months').innerHTML=groups.map((week,j)=>`<div class="${j?'week-break':''}" style="grid-column:span ${week.length}">${sprintText(week[0]).split(' ·')[0]} – ${sprintText(week.at(-1)).split(' ·')[0]}</div>`).join('');
+    const stops=['transparent 0%'];
+    for(let j=1;j<slots.length;j++)if(weekBreak(slots,j)){const x=j/slots.length*100;stops.push(`transparent calc(${x}% - 2px)`,`#dce5d6 calc(${x}% - 2px)`,`#dce5d6 calc(${x}% + 2px)`,`transparent calc(${x}% + 2px)`);}
+    stops.push('transparent 100%');document.querySelector('.timeline').style.setProperty('--week-break-gradient',`linear-gradient(to right,${stops.join(',')})`);
+  }else $('months').innerHTML=Array.from({length:6},(_,i)=>`<div>${months[base/2+i]}</div>`).join('');
+  $('sprints').innerHTML=slots.map((i,j)=>{const date=isSprint?sprintDate(i):null;return `<div class="sprint-cell ${selected===i?'selected':''}${weekBreak(slots,j)?' week-break':''}" data-sprint="${i}"><b title="${isSprint?sprintText(i):'Спринт '+(i+1)}">${isSprint?date.getUTCDate():'С'+(i+1)}</b><small>${isSprint?weekDays[date.getUTCDay()]:sprintText(i).split(' ·')[0]}</small>${isSprint?'':'<span class="sprint-overload" hidden role="img" aria-label="Есть участники с загрузкой больше 100%"></span><div class="sprint-load" role="progressbar" aria-label="Загрузка команды" aria-valuemin="0" aria-valuemax="100"><i class="sprint-load-fill"></i></div>'}</div>`}).join('');
   if(isSprint)$('summaryPeriod').textContent='За спринт: '+sprintText(0).split(' ·')[0]+' – '+sprintText(13).split(' ·')[0];
   else{$('summarySprint').innerHTML=Array.from({length:totalSlots},(_,i)=>`<option value="${i}">${sprintText(i)}</option>`).join('');$('summarySprint').value=selected;}
   renderRows();renderDerived();
@@ -254,10 +271,10 @@ function renderSprintSummaries(){
     const grid=row.querySelector('.grid');
     const stamp=sprintStart+':'+selected;
     if(grid.dataset.stamp!==stamp){grid.innerHTML=gridMarkup();grid.dataset.stamp=stamp;}
-    const start=Math.min(...list.map(t=>t.start)),end=Math.max(...list.map(t=>t.end)),bar=row.querySelector('.product-summary-bar');
-    bar.style.left=`calc(${start/visibleSprints*100}% + 5px)`;bar.style.width=`calc(${(end-start+1)/visibleSprints*100}% - 10px)`;
+    const slots=workingOffsets(),start=Math.min(...list.map(t=>t.start)),end=Math.max(...list.map(t=>t.end)),bar=row.querySelector('.product-summary-bar'),projected=workingRange(start,end,slots);
+    bar.style.left=`calc(${projected.start/visibleSprints*100}% + 5px)`;bar.style.width=`calc(${(projected.end-projected.start+1)/visibleSprints*100}% - 10px)`;
     bar.querySelector('span').textContent=label;
-    const range=`${label}: ${sprintText(start)} — ${sprintText(end)}`;bar.setAttribute('aria-label',range);bar.title=range;
+    const range=projected.count?`${label}: ${sprintText(slots[projected.start])} — ${sprintText(slots[projected.end])}`:`${label}: только выходные`;bar.setAttribute('aria-label',range);bar.title=range;
     return row;
   }
   const visible=tasks.filter(visibleTask),byProduct=new Map();
@@ -294,18 +311,20 @@ function renderDerived(){
     row.classList.toggle('is-unassigned',unassigned);
     row.querySelector('.unassigned-label').hidden=!unassigned;
     row.querySelector('.bar-unassigned').hidden=!unassigned;
-    const bar=row.querySelector('.task-bar'),from=Math.max(t.start,base),to=Math.min(t.end,base+visibleSprints-1);
+    const bar=row.querySelector('.task-bar'),slots=isSprint?workingOffsets():null,projected=isSprint?workingRange(t.start,t.end,slots):null;
+    const from=isSprint?projected.start:Math.max(t.start,base)-base,to=isSprint?projected.end:Math.min(t.end,base+visibleSprints-1)-base;
     bar.hidden=from>to;row.querySelector('.empty-plan').hidden=from<=to;
-    bar.style.left=`calc(${(from-base)/visibleSprints*100}% + 5px)`;bar.style.width=`calc(${(to-from+1)/visibleSprints*100}% - 10px)`;
-    bar.querySelector('.bar-name').textContent=t.name||'Без названия';bar.querySelector('.bar-duration').textContent=`${t.end-t.start+1} ${isSprint?'дн.':'спр.'}`;
+    bar.style.left=`calc(${from/visibleSprints*100}% + 5px)`;bar.style.width=`calc(${(to-from+1)/visibleSprints*100}% - 10px)`;
+    bar.querySelector('.bar-name').textContent=t.name||'Без названия';bar.querySelector('.bar-duration').textContent=`${isSprint?projected.count:t.end-t.start+1} ${isSprint?'дн.':'спр.'}`;
+    const weekendOnly=isSprint&&projected.count===0;row.classList.toggle('is-weekend-only',weekendOnly);
     const leader=isSprint?person(t.leader):null;
     if(isSprint){
       const label=bar.querySelector('.bar-leader');label.textContent=leader?.first||'';label.hidden=!leader;
       bar.classList.toggle('has-leader',!!leader);
     }
-    bar.setAttribute('aria-label',`Положение задачи ${t.name||'Без названия'}${leader?' — лидер: '+leader.first:''}${unassigned?' — исполнитель не назначен':''}`);
-    bar.title=unassigned?'Исполнитель не назначен':leader?'Лидер: '+leader.first:'';
-    bar.setAttribute('aria-valuemin','1');bar.setAttribute('aria-valuemax',String(totalSlots));bar.setAttribute('aria-valuenow',t.start+1);bar.setAttribute('aria-valuetext',isSprint?`${sprintText(t.start)} — ${sprintText(t.end)}`:`Спринты ${t.start+1}–${t.end+1}`);
+    bar.setAttribute('aria-label',`Положение задачи ${t.name||'Без названия'}${leader?' — лидер: '+leader.first:''}${unassigned?' — исполнитель не назначен':''}${weekendOnly?' — только выходные, перенесите на рабочий день':''}`);
+    bar.title=weekendOnly?'Сторя была запланирована только на выходные. Перенесите её на рабочий день.':unassigned?'Исполнитель не назначен':leader?'Лидер: '+leader.first:'';
+    bar.setAttribute('aria-valuemin','1');bar.setAttribute('aria-valuemax',String(isSprint?visibleSprints:totalSlots));bar.setAttribute('aria-valuenow',isSprint?projected.start+1:t.start+1);bar.setAttribute('aria-valuetext',isSprint?(weekendOnly?'Только выходные':`${sprintText(slots[projected.start])} — ${sprintText(slots[projected.end])}`):`Спринты ${t.start+1}–${t.end+1}`);
     const priority=TrackerSyncCore.priorityKey(t),priorityButton=row.querySelector('[data-task-priority]');
     priorityButton.textContent=priority||'—';priorityButton.dataset.priority=priority;
     const priorityName=TaskPriorityPicker.options.find(p=>p[0]===priority)[1];
@@ -412,13 +431,13 @@ function switchSprintPeriod(next){
   if(next===sprintStart){updateSprintDates();return;}
   cloud?.endAction();
   const previous=allTasks();sprintStart=next;setPeriodTasks(previous);
-  selected=0;base=0;selectedTaskIds.clear();selectionAnchor=null;activeTaskId=null;
+  selected=workingOffsets()[0];base=0;selectedTaskIds.clear();selectionAnchor=null;activeTaskId=null;
   ensureVisibleSelection();$('personPicker').hidden=true;priorityPicker?.close();updateSprintDates();
   try{localStorage.setItem('rhythm-sprint-date-v1',sprintStart)}catch{}
   renderTimeline();renderAllocations();persist(false);
 }
 function navigate(delta){if(isSprint){switchSprintPeriod(dateISO(sprintDate(delta)));return;}base=Math.max(0,Math.min(totalSlots-visibleSprints,base+delta));selected=base;renderTimeline()}
-$('prev').onclick=()=>navigate(-visibleSprints);$('next').onclick=()=>navigate(visibleSprints);
+$('prev').onclick=()=>navigate(isSprint?-14:-visibleSprints);$('next').onclick=()=>navigate(isSprint?14:visibleSprints);
 let drag=null,rowDrag=null;
 function moveTaskWithinProduct(sourceId,targetId,after){
   const next=TrackerSyncCore.reorderProductTasks(tasks,sourceId,targetId,after,isSprint);
@@ -509,15 +528,16 @@ $('taskRows').addEventListener('pointermove',e=>{
   if(!drag||drag.pointerId!==e.pointerId)return;
   const t=tasks.find(t=>t.id===drag.id);if(!t)return;
   const delta=Math.round((e.clientX-drag.x)/(drag.width/visibleSprints));
-  if(drag.edge==='left')t.start=Math.max(0,Math.min(drag.end,drag.start+delta));
+  if(isSprint&&drag.edge)Object.assign(t,TrackerSyncCore.resizeWorkingTaskDates(drag.start,drag.end,drag.edge,delta,workingOffsets()));
+  else if(drag.edge==='left')t.start=Math.max(0,Math.min(drag.end,drag.start+delta));
   else if(drag.edge==='right')t.end=Math.max(drag.start,Math.min(lastSlot,drag.end+delta));
-  else tasks=TrackerSyncCore.moveTaskDates(tasks,drag.origins,delta,lastSlot);
+  else tasks=moveDates(tasks,drag.origins,delta);
   renderDerived();
 });
 function finishDrag(commit=true){
   if(!drag)return;
   const state=drag;drag=null;
-  if(!commit)tasks=TrackerSyncCore.moveTaskDates(tasks,state.origins,0,lastSlot);
+  if(!commit)tasks=moveDates(tasks,state.origins,0);
   if(state.bar.hasPointerCapture(state.pointerId))state.bar.releasePointerCapture(state.pointerId);
   if(commit)save();else renderDerived();
   cloud?.endAction();
@@ -533,7 +553,7 @@ $('taskRows').addEventListener('keydown',e=>{
   const id=e.target.closest('[data-task-id]').dataset.taskId;
   const ids=selectedTaskIds.has(id)?selectedTaskIds:new Set([id]);
   cloud?.endAction();
-  tasks=TrackerSyncCore.moveTaskDates(tasks,tasks.filter(t=>ids.has(t.id)),e.key==='ArrowLeft'?-1:1,lastSlot);save();cloud?.endAction();
+  tasks=moveDates(tasks,tasks.filter(t=>ids.has(t.id)),e.key==='ArrowLeft'?-1:1);save();cloud?.endAction();
 });
 if(isSprint){
   document.querySelector('main').classList.add('sprint-mode');
