@@ -14,8 +14,12 @@
     for(const name of new Set([...Object.keys(plan.productColors||{}),...Object.keys(plan.productDetails||{})])){
       const payload={color:Object.hasOwn(plan.productColors||{},name)?plan.productColors[name]:'#739653'};
       const details=Object.hasOwn(plan.productDetails||{},name)?plan.productDetails[name]:{};
-      for(const field of ['description','result'])if(typeof details?.[field]==='string')payload[field]=details[field];
+      for(const field of ['description','result','name'])if(typeof details?.[field]==='string')payload[field]=details[field];
       result.set('p:'+name,{id:'p:'+name,kind:'product',deleted:false,payload});
+    }
+    for(const [key,details] of Object.entries(plan.epicDetails||{})){
+      const payload={};for(const field of ['description','result','name'])if(typeof details?.[field]==='string')payload[field]=details[field];
+      result.set('e:'+key,{id:'e:'+key,kind:'epic',deleted:false,payload});
     }
     return result;
   }
@@ -39,7 +43,7 @@
   function applyOperation(entities,op){
     const old=entities.get(op.id);
     if(old?.deleted&&op.action==='patch')return entities;
-    const item=structuredClone(old||{id:op.id,kind:op.kind,deleted:false,payload:op.kind==='task'?{name:'Новая задача',product:'',start:0,end:0,position:0,assignments:{}}:{color:'#739653'}});
+    const item=structuredClone(old||{id:op.id,kind:op.kind,deleted:false,payload:op.kind==='task'?{name:'Новая задача',product:'',start:0,end:0,position:0,assignments:{}}:op.kind==='epic'?{}:{color:'#739653'}});
     for(const patch of op.patches){
       const target=patch.path.length===2?(item.payload[patch.path[0]]??={}):item.payload;
       const field=patch.path.at(-1);
@@ -50,14 +54,21 @@
     entities.set(item.id,item);return entities;
   }
   function toPlan(entities){
-    const tasks=[],trash=[],productColors={},productDetails={};
+    const tasks=[],trash=[],productColors={},productDetails={},epicDetails={};
     for(const entity of entities.values()){
       if(entity.kind==='product'){
         if(!entity.deleted){
           const name=entity.id.slice(2),details={};
           if(/^#[0-9a-f]{6}$/i.test(entity.payload.color))Object.defineProperty(productColors,name,{value:entity.payload.color,enumerable:true,configurable:true});
-          for(const field of ['description','result'])if(typeof entity.payload[field]==='string')details[field]=entity.payload[field];
+          for(const field of ['description','result','name'])if(typeof entity.payload[field]==='string')details[field]=entity.payload[field];
           if(Object.keys(details).length)Object.defineProperty(productDetails,name,{value:details,enumerable:true,configurable:true});
+        }
+        continue;
+      }
+      if(entity.kind==='epic'){
+        if(!entity.deleted){
+          const details={};for(const field of ['description','result','name'])if(typeof entity.payload[field]==='string')details[field]=entity.payload[field];
+          Object.defineProperty(epicDetails,entity.id.slice(2),{value:details,enumerable:true,configurable:true});
         }
         continue;
       }
@@ -70,7 +81,7 @@
     }
     tasks.sort((a,b)=>a.position-b.position||a.id.localeCompare(b.id));
     trash.sort((a,b)=>a.deletedAt.localeCompare(b.deletedAt));
-    return {tasks:groupProductTasks(tasks),trash,productColors,productDetails};
+    return {tasks:groupProductTasks(tasks),trash,productColors,productDetails,...(Object.keys(epicDetails).length?{epicDetails}:{})};
   }
   function groupProductTasks(tasks){
     const products=new Map();

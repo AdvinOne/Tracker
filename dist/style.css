@@ -414,3 +414,7 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 .story-info-context b{font-weight:500;overflow-wrap:anywhere}
 .story-info-context button{margin-left:auto}
 @media(max-width:650px){.plan-modes{margin-right:0}.sprint-dates input{max-width:104px}.sprint-mode .topbar{flex-wrap:wrap}.sprint-mode .year-controls{margin-left:auto}}
+
+/* Sprint product, epic and story titles use the same information window. */
+.product-title-input{flex:1;min-width:0;border:1px solid #cbd8c4;border-radius:5px;background:#fcfdfb;padding:6px 8px;color:#2c3828;font-size:18px;font-weight:600;line-height:1.4}
+.product-title-error{margin:0 24px 8px;color:#a44839;font-size:11px}

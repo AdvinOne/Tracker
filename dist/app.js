@@ -36,7 +36,7 @@ function setPeriodTasks(list){
   else tasks=list;
 }
 let selectedTaskIds=new Set(),selectionAnchor=null;
-let productColors=new Map(),productDetails=new Map(),hiddenProducts=new Set();
+let productColors=new Map(),productDetails=new Map(),epicDetails=new Map(),hiddenProducts=new Set();
 let productFilterSignature='';
 let hiddenPriorities=new Set(),priorityPicker=null;
 let sharedRouteHandled=null;
@@ -48,6 +48,7 @@ try{
     activeTaskId=saved.activeTaskId;
     if(saved.productColors&&typeof saved.productColors==='object')productColors=new Map(Object.entries(saved.productColors).filter(([k,v])=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)));
     if(saved.productDetails&&typeof saved.productDetails==='object')productDetails=new Map(Object.entries(saved.productDetails));
+    if(isSprint&&saved.epicDetails&&typeof saved.epicDetails==='object')epicDetails=new Map(Object.entries(saved.epicDetails));
     if(Array.isArray(saved.hiddenPriorities))hiddenPriorities=new Set(saved.hiddenPriorities.filter(v=>['M','S','C','W',''].includes(v)));
     if(Array.isArray(saved.hiddenProducts))hiddenProducts=new Set(saved.hiddenProducts.filter(p=>typeof p==='string'));
   }else if(!isSprint){const legacy=JSON.parse(localStorage.getItem('rhythm-task-v1'));tasks=[cleanTask(validTask(legacy)?{...legacy,id:'TASK-001'}:structuredClone(initial))]}
@@ -70,11 +71,11 @@ const short=['янв','фев','мар','апр','мая','июн','июл','а�
 function sprintText(i){if(isSprint){const date=sprintDate(i);return `${date.getUTCDate()} ${short[date.getUTCMonth()]} · ${weekDays[date.getUTCDay()]}`}return `${i%2?'16–'+new Date(year,Math.floor(i/2)+1,0).getDate():'1–15'} ${short[Math.floor(i/2)]} · С${i+1}`}
 function persist(shared=true){
   const planTasks=allTasks();
-  try{localStorage.setItem(key,JSON.stringify({year,tasks:planTasks,trash,activeTaskId,productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails),hiddenProducts:[...hiddenProducts],hiddenPriorities:[...hiddenPriorities]}))}catch{}
+  try{localStorage.setItem(key,JSON.stringify({year,tasks:planTasks,trash,activeTaskId,productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails),...(isSprint?{epicDetails:Object.fromEntries(epicDetails)}:{}),hiddenProducts:[...hiddenProducts],hiddenPriorities:[...hiddenPriorities]}))}catch{}
   if(shared&&cloud&&!cloudApplying){
     const input=document.activeElement,row=input?.closest('[data-task-id]');
     cloud.actionKey=input?.dataset.infoField?`${productInfo.kind}:${productInfo.product}:${input.dataset.infoField}`:input?.dataset.field?`task:${row?.dataset.taskId}:${input.dataset.field}`:input?.dataset.kind?`allocation:${activeTaskId}:${input.closest('[data-person]')?.dataset.person}`:input?.dataset.productColor!==undefined?`color:${input.dataset.productColor}`:null;
-    cloud.capture({tasks:planTasks,trash,productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails)});
+    cloud.capture({tasks:planTasks,trash,productColors:Object.fromEntries(productColors),productDetails:Object.fromEntries(productDetails),...(isSprint?{epicDetails:Object.fromEntries(epicDetails)}:{})});
   }
 }
 function save(){persist();renderDerived()}
@@ -85,6 +86,11 @@ function loadTone(pct){
 }
 
 function productKey(t){return t.product.trim()}
+function productLabel(key){return isSprint?(productDetails.get(key)?.name||key):key}
+function epicKey(product,epic){return JSON.stringify([product,epic]);}
+function parseEpicKey(key){try{const pair=JSON.parse(key);return Array.isArray(pair)&&pair.length===2&&pair.every(v=>typeof v==='string'&&v)?pair:null;}catch{return null;}}
+function epicLabel(product,epic){return epicDetails.get(epicKey(product,epic))?.name||epic;}
+
 function sameTaskGroup(a,b){return !!a&&!!b&&productKey(a)===productKey(b)&&(!isSprint||a.epic.trim()===b.epic.trim())}
 function productColor(name){
   if(!productColors.has(name)){
@@ -96,7 +102,7 @@ function productColor(name){
 function visibleTask(t){return !hiddenProducts.has(productKey(t))&&!hiddenPriorities.has(TrackerSyncCore.priorityKey(t))}
 function renderProductFilters(){
   const names=[...new Set(tasks.map(productKey))];
-  const signature=JSON.stringify(names.map(name=>[name,hiddenProducts.has(name)]));
+  const signature=JSON.stringify(names.map(name=>[name,hiddenProducts.has(name),productLabel(name)]));
   if(signature===productFilterSignature){
     for(const input of $('productFilters').querySelectorAll('[data-product-color]')){
       const color=productColor(input.dataset.productColor);
@@ -106,7 +112,7 @@ function renderProductFilters(){
     return;
   }
   productFilterSignature=signature;
-  $('productFilters').innerHTML=names.map(name=>`<div class="product-filter ${hiddenProducts.has(name)?'is-off':''}" style="--product-color:${productColor(name)}"><input type="color" class="product-color" data-product-color="${esc(name)}" value="${productColor(name)}" aria-label="Цвет продукта ${esc(name||'Без продукта')}" title="Цвет: ${esc(name||'Без продукта')}"><button class="product-toggle" data-product-toggle="${esc(name)}" aria-pressed="${!hiddenProducts.has(name)}" title="${esc(name||'Без продукта')}">${esc(name||'Без продукта')}</button></div>`).join('');
+  $('productFilters').innerHTML=names.map(name=>`<div class="product-filter ${hiddenProducts.has(name)?'is-off':''}" style="--product-color:${productColor(name)}"><input type="color" class="product-color" data-product-color="${esc(name)}" value="${productColor(name)}" aria-label="Цвет продукта ${esc(productLabel(name)||'Без продукта')}" title="Цвет: ${esc(productLabel(name)||'Без продукта')}"><button class="product-toggle" data-product-toggle="${esc(name)}" aria-pressed="${!hiddenProducts.has(name)}" title="${esc(productLabel(name)||'Без продукта')}">${esc(productLabel(name)||'Без продукта')}</button></div>`).join('');
 }
 $('priorityFilters').innerHTML=TaskPriorityPicker.options.map(([code,label])=>`<button type="button" class="priority-filter" data-priority-filter="${code}" aria-pressed="${!hiddenPriorities.has(code)}" aria-label="${code?'Показать задачи '+label:'Показать задачи без приоритета'}">${label}</button>`).join('');
 $('priorityFilters').addEventListener('click',e=>{
@@ -167,7 +173,7 @@ function renderTimeline(){
 }
 function renderRows(){
   tasks=groupTasks(tasks);
-  $('taskRows').innerHTML=tasks.map(t=>`<div class="task-row ${t.id===activeTaskId?'is-active':''}" data-task-id="${esc(t.id)}"><div class="task-info"><button class="task-reorder" aria-label="Изменить порядок задачи ${esc(t.name||'Без названия')}" title="Перетащить в пределах продукта · Alt + ↑/↓">⠿</button><input class="task-name" data-field="name" aria-label="Название задачи" maxlength="120" value="${esc(t.name)}"><div class="product-line"><span class="product-dot"></span>${isSprint?`<button type="button" class="story-context" data-story-fields aria-label="Изменить продукт и эпик" title="${esc(t.product+' · '+t.epic)}">${esc(t.epic)}</button>`:`<input data-field="product" aria-label="Продукт" placeholder="Продукт" maxlength="80" value="${esc(t.product)}">`}<span class="unassigned-label" hidden>Не назначено</span></div><button class="task-priority-button" data-task-priority aria-label="Выбрать приоритет задачи ${esc(t.name||'Без названия')}" aria-haspopup="menu" aria-expanded="false" aria-controls="priorityPicker">—</button><button class="task-info-button" data-task-info aria-label="Информация о задаче: ${esc(t.name||'Без названия')}" title="Информация о задаче">ⓘ</button><button class="delete-task" data-delete aria-label="Удалить задачу ${esc(t.name||'Без названия')}" title="Удалить задачу">×</button></div><div class="track"><div class="grid">${gridMarkup()}</div><div class="task-bar" tabindex="0" role="slider" aria-label="Положение задачи ${esc(t.name||'Без названия')}"><div class="resize-handle left" data-edge="left"></div><div class="bar-content"><strong class="bar-name"></strong><span class="bar-unassigned" hidden title="Исполнитель не назначен" aria-label="Исполнитель не назначен">!</span><span class="bar-duration"></span></div><div class="resize-handle right" data-edge="right"></div></div><div class="empty-plan" hidden>В другом периоде</div></div></div>`).join('');
+  $('taskRows').innerHTML=tasks.map(t=>`<div class="task-row ${t.id===activeTaskId?'is-active':''}" data-task-id="${esc(t.id)}"><div class="task-info"><button class="task-reorder" aria-label="Изменить порядок задачи ${esc(t.name||'Без названия')}" title="Перетащить в пределах продукта · Alt + ↑/↓">⠿</button><input class="task-name" data-field="name" aria-label="Название задачи" maxlength="120" value="${esc(t.name)}"><div class="product-line"><span class="product-dot"></span>${isSprint?`<button type="button" class="story-context" data-story-fields aria-label="Изменить продукт и эпик" title="${esc(productLabel(t.product)+' · '+epicLabel(t.product,t.epic))}">${esc(epicLabel(t.product,t.epic))}</button>`:`<input data-field="product" aria-label="Продукт" placeholder="Продукт" maxlength="80" value="${esc(t.product)}">`}<span class="unassigned-label" hidden>Не назначено</span></div><button class="task-priority-button" data-task-priority aria-label="Выбрать приоритет задачи ${esc(t.name||'Без названия')}" aria-haspopup="menu" aria-expanded="false" aria-controls="priorityPicker">—</button><button class="task-info-button" data-task-info aria-label="Информация о задаче: ${esc(t.name||'Без названия')}" title="Информация о задаче">ⓘ</button><button class="delete-task" data-delete aria-label="Удалить задачу ${esc(t.name||'Без названия')}" title="Удалить задачу">×</button></div><div class="track"><div class="grid">${gridMarkup()}</div><div class="task-bar" tabindex="0" role="slider" aria-label="Положение задачи ${esc(t.name||'Без названия')}"><div class="resize-handle left" data-edge="left"></div><div class="bar-content"><strong class="bar-name"></strong><span class="bar-unassigned" hidden title="Исполнитель не назначен" aria-label="Исполнитель не назначен">!</span><span class="bar-duration"></span></div><div class="resize-handle right" data-edge="right"></div></div><div class="empty-plan" hidden>В другом периоде</div></div></div>`).join('');
   $('emptyTasks').hidden=tasks.length>0;
 
 }
@@ -224,14 +230,18 @@ function renderSprintSummaries(){
     if(!row){
       row=document.createElement('div');row.className='product-summary'+(isEpic?' epic-summary':'');
       if(isEpic)row.dataset.epicSummary=key;else row.dataset.productSummary=key;
-      row.innerHTML='<div class="product-summary-label">'+(isEpic?'<span class="epic-label">ЭПИК</span>':'')+'<span class="product-summary-name"></span>'+(isEpic?'':'<button type="button" class="product-info-button">ⓘ</button>')+'</div><div class="track"><div class="grid"></div><div class="product-summary-bar" role="img"><span></span></div></div>';
+      row.innerHTML='<div class="product-summary-label">'+(isEpic?'<span class="epic-label">ЭПИК</span>':'')+'<span class="product-summary-name"></span>'+'<button type="button" class="product-info-button">ⓘ</button>'+'</div><div class="track"><div class="grid"></div><div class="product-summary-bar" role="img"><span></span></div></div>';
     }
     map.delete(key);
     if(first&&first.previousElementSibling!==row)container.insertBefore(row,first);
     row.style.setProperty('--product-color',productColor(product));
     row.querySelector('.product-summary-name').textContent=label;row.querySelector('.product-summary-label').title=label;
     const info=row.querySelector('.product-info-button');
-    if(info){info.dataset.productInfo=product;info.setAttribute('aria-label','Информация о продукте: '+label);info.title='Информация о продукте';}
+    if(info){
+      if(isEpic)info.dataset.epicInfo=key;else info.dataset.productInfo=product;
+      info.setAttribute('aria-label',(isEpic?'Информация об эпике: ':'Информация о продукте: ')+label);
+      info.title=isEpic?'Информация об эпике':'Информация о продукте';
+    }
     const grid=row.querySelector('.grid');
     const stamp=sprintStart+':'+selected;
     if(grid.dataset.stamp!==stamp){grid.innerHTML=gridMarkup();grid.dataset.stamp=stamp;}
@@ -248,10 +258,10 @@ function renderSprintSummaries(){
     for(const task of list){const epic=task.epic.trim();if(!byEpic.has(epic))byEpic.set(epic,[]);byEpic.get(epic).push(task);}
     let firstEpic=null;
     for(const [epic,sub] of byEpic){
-      const row=header(epics,JSON.stringify([product,epic]),product,epic,sub,rows.get(sub[0].id),true);
+      const row=header(epics,epicKey(product,epic),product,epicLabel(product,epic),sub,rows.get(sub[0].id),true);
       if(!firstEpic)firstEpic=row;
     }
-    header(products,product,product,product,list,firstEpic,false);
+    header(products,product,product,productLabel(product),list,firstEpic,false);
   }
   for(const row of [...products.values(),...epics.values()])row.remove();
 }
@@ -268,7 +278,7 @@ function renderDerived(){
 
   for(const row of $('taskRows').children){
     const t=tasks.find(t=>t.id===row.dataset.taskId);if(!t)continue;
-    if(isSprint){const context=row.querySelector('[data-story-fields]');context.textContent=t.epic;context.title=t.product+' · '+t.epic;}
+    if(isSprint){const context=row.querySelector('[data-story-fields]');context.textContent=epicLabel(t.product,t.epic);context.title=productLabel(t.product)+' · '+epicLabel(t.product,t.epic);}
     row.hidden=!visibleTask(t);row.style.setProperty('--product-color',productColor(productKey(t)));
     row.classList.toggle('is-active',t.id===activeTaskId);
     row.classList.toggle('is-multiselected',selectedTaskIds.size>1&&selectedTaskIds.has(t.id));
@@ -663,6 +673,7 @@ function applyCloudPlan(plan){
     trash=plan.trash.filter(x=>validTask(x.task)).map(x=>({...x,task:cleanTask(x.task)}));
     productColors=new Map(Object.entries(plan.productColors));
     productDetails=new Map(Object.entries(plan.productDetails||{}));
+    if(isSprint)epicDetails=new Map(Object.entries(plan.epicDetails||{}));
     if(productInfo.kind==='task'&&productInfo.product!==null){
       const task=tasks.find(t=>t.id===productInfo.product);
       if(task){productInfo.dialog.querySelector('h2').textContent=task.name||'Без названия';renderStoryInfo(task);}else productInfo.close();
@@ -735,15 +746,17 @@ document.addEventListener('keydown',e=>{
 for(const event of ['change','focusin','pointerdown'])document.addEventListener(event,()=>cloud?.endAction());
 
 const productInfo=new ProductInfo({
-  read:(name,kind)=>kind==='task'?tasks.find(t=>t.id===name)||{}:productDetails.get(name)||{},
+  read:(name,kind)=>kind==='task'?tasks.find(t=>t.id===name)||{}:kind==='epic'?epicDetails.get(name)||{}:productDetails.get(name)||{},
   write:(name,field,value,kind)=>{
     if(kind==='task'){const task=tasks.find(t=>t.id===name);if(!task)return;task[field]=value;}
+    else if(kind==='epic')epicDetails.set(name,{...epicDetails.get(name),[field]:value});
     else productDetails.set(name,{...productDetails.get(name),[field]:value});
     persist();
   },
+  ...(isSprint?{readTitle:readInfoTitle,rename:renameInfo}:{}),
   end:()=>cloud?.endAction(),
   closed:()=>{
-    if(!document.querySelector('main').hidden&&(new URLSearchParams(location.hash.slice(1)).has('task')||new URLSearchParams(location.hash.slice(1)).has('product'))){
+    if(!document.querySelector('main').hidden&&(new URLSearchParams(location.hash.slice(1)).has('task')||new URLSearchParams(location.hash.slice(1)).has('product')||new URLSearchParams(location.hash.slice(1)).has('epic'))){
       history.replaceState(null,'',location.pathname+location.search);sharedRouteHandled=null;
     }
   }
@@ -751,6 +764,7 @@ const productInfo=new ProductInfo({
 $('taskRows').addEventListener('click',e=>{
   const button=e.target.closest('[data-product-info]');
   if(button)openProductInfo(button.dataset.productInfo,button);
+  const epicButton=e.target.closest('[data-epic-info]');if(isSprint&&epicButton)openEpicInfo(epicButton.dataset.epicInfo,epicButton);
   const taskButton=e.target.closest('[data-task-info]');
   if(taskButton){const task=tasks.find(t=>t.id===taskButton.closest('[data-task-id]').dataset.taskId);if(task)openTaskInfo(task,taskButton);}
 });
@@ -775,23 +789,41 @@ window.addEventListener('tracker-auth-lost',()=>priorityPicker.close());
 const newCatalogValue='new',catalogPrefix='existing:';
 let editingStoryId=null;
 function catalogTasks(){return [...allTasks(),...trash.map(entry=>entry.task)]}
-function catalogProducts(){return [...new Set([...catalogTasks().map(productKey),...productColors.keys(),...productDetails.keys()].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'))}
-function catalogEpics(product){return [...new Set(catalogTasks().filter(t=>productKey(t)===product).map(t=>t.epic.trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'))}
-function canonicalName(value,choices){const text=value.trim();return choices.find(v=>v.toLocaleLowerCase('ru')===text.toLocaleLowerCase('ru'))||text}
-function catalogSelect(select,choices,preferred,newLabel){
+function catalogProducts(){return [...new Set([...catalogTasks().map(productKey),...productColors.keys(),...productDetails.keys()].filter(Boolean))].sort((a,b)=>productLabel(a).localeCompare(productLabel(b),'ru'))}
+function catalogEpics(product){
+  const fromTasks=catalogTasks().filter(t=>productKey(t)===product).map(t=>t.epic.trim());
+  const fromDetails=[...epicDetails.keys()].map(parseEpicKey).filter(pair=>pair&&pair[0]===product).map(pair=>pair[1]);
+  return [...new Set([...fromTasks,...fromDetails].filter(Boolean))].sort((a,b)=>epicLabel(product,a).localeCompare(epicLabel(product,b),'ru'))
+}
+function labelMatches(a,b){return a.trim().toLocaleLowerCase('ru')===b.trim().toLocaleLowerCase('ru')}
+function findCatalogKey(name,choices,label){return choices.find(key=>labelMatches(label(key),name));}
+function catalogSelect(select,choices,preferred,newLabel,label=key=>key){
   select.replaceChildren();
-  for(const value of choices){const option=document.createElement('option');option.value=catalogPrefix+value;option.textContent=value;select.append(option);}
+  for(const value of choices){const option=document.createElement('option');option.value=catalogPrefix+value;option.textContent=label(value);select.append(option);}
   const option=document.createElement('option');option.value=newCatalogValue;option.textContent=newLabel;select.append(option);
   select.value=choices.includes(preferred)?catalogPrefix+preferred:choices.length?catalogPrefix+choices[0]:newCatalogValue;
 }
-function selectedCatalogValue(select,newInput){return select.value===newCatalogValue?newInput.value.trim():select.value.slice(catalogPrefix.length)}
-function storyProductValue(){return canonicalName(selectedCatalogValue($('storyProduct'),$('newStoryProduct')),catalogProducts())}
+function selectedExisting(select,choices){const key=select.value.slice(catalogPrefix.length);return select.value.startsWith(catalogPrefix)&&choices.includes(key)?key:null;}
+function storyProductValue(){
+  const choices=catalogProducts(),select=$('storyProduct');
+  return select.value===newCatalogValue?findCatalogKey($('newStoryProduct').value,choices,productLabel):selectedExisting(select,choices);
+}
+function resolveCatalog(select,newInput,choices,label){
+  if(select.value!==newCatalogValue)return {key:selectedExisting(select,choices)||''};
+  const name=newInput.value.trim();
+  const existing=findCatalogKey(name,choices,label);
+  if(existing)return {key:existing};
+  if(!name)return {key:''};
+  // A renamed group's old key remains its stable identity. Reusing the old display name creates a distinct key.
+  const key=choices.some(k=>labelMatches(k,name))?'@'+crypto.randomUUID():name;
+  return {key,name};
+}
 function updateNewEpicInput(){
   const create=$('storyEpic').value===newCatalogValue;
   $('newStoryEpicField').hidden=!create;$('newStoryEpic').required=create;
 }
 function populateStoryEpics(preferred){
-  catalogSelect($('storyEpic'),catalogEpics(storyProductValue()),preferred,'＋ Новый эпик');$('newStoryEpic').value='';updateNewEpicInput();
+  const product=storyProductValue();catalogSelect($('storyEpic'),catalogEpics(product),preferred,'＋ Новый эпик',epic=>epicLabel(product,epic));$('newStoryEpic').value='';updateNewEpicInput();
 }
 function updateStoryProduct(preferred){
   const create=$('storyProduct').value===newCatalogValue;
@@ -801,7 +833,7 @@ function openStoryEditor(task=null){
   if(!isSprint)return;
   editingStoryId=task?.id??null;const context=task||currentTask();
   $('storyDialogHeading').textContent=task?'Редактировать сторю':'Новая сторя';
-  catalogSelect($('storyProduct'),catalogProducts(),context?.product.trim(),'＋ Новый продукт');
+  catalogSelect($('storyProduct'),catalogProducts(),context?.product.trim(),'＋ Новый продукт',productLabel);
   $('newStoryProduct').value='';updateStoryProduct(context?.epic.trim());
   $('storyName').value=task?.name||'';$('storyError').hidden=true;
   $('storyDialog').showModal();if($('newStoryProduct').required)$('newStoryProduct').focus();else $('storyName').focus();
@@ -810,12 +842,40 @@ function closeStoryEditor(){if($('storyDialog')?.open)$('storyDialog').close();}
 function renderStoryInfo(task){
   const meta=productInfo.dialog.querySelector('.story-info-context');if(!meta)return;
   meta.hidden=!task;
-  if(task){meta.querySelector('[data-story-product-label]').textContent=task.product;meta.querySelector('[data-story-epic-label]').textContent=task.epic;}
+  if(task){meta.querySelector('[data-story-product-label]').textContent=productLabel(task.product);meta.querySelector('[data-story-epic-label]').textContent=epicLabel(task.product,task.epic);}
 }
 function openTaskInfo(task,trigger){
   renderStoryInfo(task);productInfo.open(task.id,trigger,{kind:'task',title:task.name||'Без названия'});
 }
-function openProductInfo(name,trigger){renderStoryInfo(null);productInfo.open(name,trigger);}
+function openProductInfo(name,trigger){renderStoryInfo(null);productInfo.open(name,trigger,{title:productLabel(name)||'Без продукта'});}
+function openEpicInfo(key,trigger){
+  const pair=parseEpicKey(key);if(!pair)return;
+  renderStoryInfo(null);productInfo.open(key,trigger,{kind:'epic',title:epicLabel(...pair)});
+}
+function readInfoTitle(key,kind){
+  if(kind==='task')return tasks.find(t=>t.id===key)?.name;
+  if(kind==='product')return productLabel(key);
+  const pair=parseEpicKey(key);return pair?epicLabel(...pair):undefined;
+}
+function renameInfo(key,name,kind){
+  if(!name||name.length>(kind==='product'?80:120))return 'Укажите корректное название.';
+  if(kind==='task'){
+    const task=tasks.find(t=>t.id===key);if(!task)return 'Эта сторя больше недоступна.';
+    cloud?.endAction();task.name=name;
+    const input=[...$('taskRows').querySelectorAll('.task-row')].find(row=>row.dataset.taskId===key)?.querySelector('.task-name');
+    if(input)input.value=name;
+  }else if(kind==='product'){
+    if(catalogProducts().some(k=>k!==key&&labelMatches(productLabel(k),name)))return 'Продукт с таким названием уже существует.';
+    cloud?.endAction();productDetails.set(key,{...productDetails.get(key),name});
+  }else if(kind==='epic'){
+    const pair=parseEpicKey(key);if(!pair)return 'Эпик недоступен.';
+    const [product,epic]=pair;
+    if(catalogEpics(product).some(k=>k!==epic&&labelMatches(epicLabel(product,k),name)))return 'В этом продукте уже есть эпик с таким названием.';
+    cloud?.endAction();epicDetails.set(key,{...epicDetails.get(key),name});
+  }else return 'Не удалось изменить название.';
+  renderDerived();persist();cloud?.endAction();return null;
+}
+
 if(isSprint){
   document.body.append($('storyDialogTemplate').content.cloneNode(true));
   const meta=document.createElement('div');meta.className='story-info-context';meta.hidden=true;
@@ -830,12 +890,15 @@ if(isSprint){
   $('storyDialog').addEventListener('close',()=>{editingStoryId=null;});
   $('storyForm').onsubmit=e=>{
     e.preventDefault();
-    const product=storyProductValue(),epic=canonicalName(selectedCatalogValue($('storyEpic'),$('newStoryEpic')),catalogEpics(product)),name=$('storyName').value.trim();
+    const productChoice=resolveCatalog($('storyProduct'),$('newStoryProduct'),catalogProducts(),productLabel),product=productChoice.key;
+    const epicChoice=resolveCatalog($('storyEpic'),$('newStoryEpic'),catalogEpics(product),epic=>epicLabel(product,epic)),epic=epicChoice.key,name=$('storyName').value.trim();
     const fail=message=>{$('storyError').textContent=message;$('storyError').hidden=false;};
-    if(!product||product.length>80||!epic||epic.length>120||!name||name.length>120){fail('Укажите продукт, эпик и название стори.');return;}
+    if(!product||product.length>80||(productChoice.name?.length||0)>80||!epic||epic.length>120||(epicChoice.name?.length||0)>120||!name||name.length>120){fail('Укажите продукт, эпик и название стори.');return;}
     let task=editingStoryId?tasks.find(t=>t.id===editingStoryId):null;
     if(editingStoryId&&!task){fail('Эта сторя больше недоступна.');return;}
     cloud?.endAction();
+    if(productChoice.name&&productChoice.name!==product)productDetails.set(product,{...productDetails.get(product),name:productChoice.name});
+    if(epicChoice.name&&epicChoice.name!==epic){const key=epicKey(product,epic);epicDetails.set(key,{...epicDetails.get(key),name:epicChoice.name});}
     if(task){Object.assign(task,{name,product,epic});}
     else{
       task={id:crypto.randomUUID(),year,sprintStart,position:Math.max(0,...tasks.map(t=>t.position||0))+1024,name,product,epic,start:selected,end:selected,assignments:[]};
@@ -866,16 +929,18 @@ function openSharedDetails(){
   if(!hash||hash===sharedRouteHandled)return;
   sharedRouteHandled=hash;
   const params=new URLSearchParams(hash.slice(1)),entries=[...params];
-  if(entries.length!==1||!['task','product'].includes(entries[0][0]))return;
+  if(entries.length!==1||!(isSprint?['task','product','epic']:['task','product']).includes(entries[0][0]))return;
   const [kind,id]=entries[0];
   if(kind==='task'){
     const task=allTasks().find(t=>t.id===id);
     if(task){if(isSprint&&task.sprintStart!==sprintStart)switchSprintPeriod(task.sprintStart);openTaskInfo(task,null);return;}
+  }else if(kind==='epic'){
+    const pair=parseEpicKey(id);if(pair&&(epicDetails.has(id)||catalogEpics(pair[0]).includes(pair[1]))){openEpicInfo(id,null);return;}
   }else if(allTasks().some(t=>productKey(t)===id)||productDetails.has(id)||productColors.has(id)){
     openProductInfo(id,null);return;
   }
   if(productInfo.dialog.open)productInfo.close();
-  showUndoNotice('Задача или продукт по этой ссылке больше недоступны.');
+  showUndoNotice('Объект по этой ссылке больше недоступен.');
 }
 window.addEventListener('hashchange',()=>{sharedRouteHandled=null;openSharedDetails();});
 if(!window.SharedTracker)openSharedDetails();

@@ -83,3 +83,49 @@ test('Sprint metadata roundtrips, independent edits/undo preserve it, and epic r
   const after=core.toEntities({...plan,tasks:tasks.map(t=>t.id==='s1'?{...t,epic:'B'}:t)}),undo=core.undoChanges(entities,after);
   assert.deepEqual(undo[0].patches,[{path:['epic'],value:'A'}]);assert.deepEqual(undo[0].checks,[{path:['epic'],value:'B'}]);
 });
+test('Sprint product, epic and story rename through the same details window; labels update without moving related stories or changing links',()=>{
+  const t=setup();try{
+    const q=t.q,qa=t.qa,edit=()=>q('.product-info-edit').click(),close=()=>q('.product-info-dialog .product-info-close').click();
+    const rename=name=>{const input=q('.product-title-input');assert.equal(input.hidden,false);input.value=name;input.dispatchEvent(new t.w.Event('input',{bubbles:true}));edit();assert.equal(input.hidden,true);};
+    q('[data-product-summary="Same product"] [data-product-info]').click();assert.equal(q('#productInfoTitle').textContent,'Same product');assert.equal(q('.product-title-input').hidden,true);
+    edit();rename('Renamed product');
+    assert.equal(q('#productInfoTitle').textContent,'Renamed product');assert.equal(q('[data-product-toggle="Same product"]').textContent,'Renamed product');
+    assert.equal(q('[data-product-summary="Same product"] .product-summary-name').textContent,'Renamed product');
+    assert.equal(t.saved().tasks.find(x=>x.id==='s4').product,'Same product');assert.equal(t.saved().productDetails['Same product'].name,'Renamed product');
+    close();
+    const epic=qa('[data-epic-info]').find(b=>b.dataset.epicInfo==='["Same product","Epic A"]');epic.click();
+    assert.equal(q('#productInfoTitle').textContent,'Epic A');edit();rename('Renamed epic');
+    assert.equal(q('#productInfoTitle').textContent,'Renamed epic');assert.equal(q('[data-task-id="s1"] [data-story-fields]').textContent,'Renamed epic');
+    assert.equal(t.saved().epicDetails['["Same product","Epic A"]'].name,'Renamed epic');assert.equal(t.saved().tasks.find(x=>x.id==='s4').epic,'Epic A');
+    edit();const rich=q('.product-info-dialog [data-info-field="description"]');rich.innerHTML='<p>Epic details</p>';rich.dispatchEvent(new t.w.Event('input',{bubbles:true}));edit();close();
+    assert.equal(t.saved().epicDetails['["Same product","Epic A"]'].description,'<p>Epic details</p>');
+    q('[data-task-id="s1"] [data-task-info]').click();assert.equal(q('[data-story-product-label]').textContent,'Renamed product');assert.equal(q('[data-story-epic-label]').textContent,'Renamed epic');edit();rename('Renamed story');close();
+    assert.equal(q('[data-task-id="s1"] .task-name').value,'Renamed story');assert.equal(q('[data-task-id="s1"] .bar-name').textContent,'Renamed story');
+    q('#next').click();assert.equal(q('[data-product-summary="Same product"] .product-summary-name').textContent,'Renamed product');assert.equal(q('[data-task-id="s4"] [data-story-fields]').textContent,'Renamed epic');
+    q('#addTask').click();assert.equal(q('#storyProduct').selectedOptions[0].textContent,'Renamed product');assert.equal(q('#storyEpic').selectedOptions[0].textContent,'Renamed epic');q('#cancelStoryDialog').click();
+    assert.deepEqual(JSON.parse(t.local.getItem(seasonKey)),seasonPlan);
+  }finally{t.dom.window.close();}
+});
+test('Name collision is rejected without changing groups; old display name may be reused intentionally as a distinct new group',()=>{
+  const t=setup();try{
+    const edit=()=>t.q('.product-info-edit').click(),input=t.q('.product-title-input');
+    t.q('[data-product-summary="Same product"] [data-product-info]').click();edit();
+    input.value='Other product';input.dispatchEvent(new t.w.Event('input',{bubbles:true}));edit();assert.equal(t.q('.product-title-error').hidden,false);assert.equal(input.hidden,false);
+    input.value='New name';input.dispatchEvent(new t.w.Event('input',{bubbles:true}));edit();assert.equal(input.hidden,true);t.q('.product-info-dialog .product-info-close').click();
+    t.q('#addTask').click();t.change(t.q('#storyProduct'),'new');t.q('#newStoryProduct').value='Same product';t.change(t.q('#newStoryProduct'),'Same product');t.q('#newStoryEpic').value='New epic';t.q('#storyName').value='Separate story';t.submit();
+    const plan=t.saved(),newTask=plan.tasks.find(t=>t.name==='Separate story');assert.notEqual(newTask.product,'Same product');assert.equal(plan.productDetails[newTask.product].name,'Same product');assert.equal(plan.productDetails['Same product'].name,'New name');
+  }finally{t.dom.window.close();}
+});
+test('Epic share links use stable identity; metadata and rename survive cloud roundtrip and undo without story patches',async()=>{
+  const t=setup({cloud:true,hash:'#epic='+encodeURIComponent('["Same product","Epic A"]')});try{
+    await Promise.resolve();t.w.shared.change(structuredClone(sprintPlan));
+    assert.equal(t.q('#productInfoTitle').textContent,'Epic A');assert.equal(t.q('.product-info-dialog').open,true);
+    const copied=[];t.w.navigator.clipboard={writeText:async url=>copied.push(url)};
+    t.q('.product-info-share').click();await Promise.resolve();assert.equal(new URL(copied[0]).searchParams.get('mode'),'sprint');assert.equal(new URLSearchParams(new URL(copied[0]).hash.slice(1)).get('epic'),'["Same product","Epic A"]');
+    t.q('.product-info-edit').click();const input=t.q('.product-title-input');input.value='New epic';input.dispatchEvent(new t.w.Event('input',{bubbles:true}));t.q('.product-info-edit').click();
+    const capture=t.w.shared.captures.at(-1);assert.equal(capture.epicDetails['["Same product","Epic A"]'].name,'New epic');
+    const before=core.toEntities(sprintPlan),after=core.toEntities(capture),changes=core.diffEntities(before,after);
+    assert.equal(changes.length,1);assert.equal(changes[0].kind,'epic');
+    assert.equal(core.toPlan(after).epicDetails['["Same product","Epic A"]'].name,'New epic');assert.equal(core.undoChanges(before,after)[0].action,'delete');
+  }finally{t.dom.window.close();}
+});
