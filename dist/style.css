@@ -450,3 +450,7 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 .sprint-info-assignments .add-person{margin-top:8px}
 .sprint-info-assignments .person-picker{position:relative;top:auto;bottom:auto;left:0;width:100%;max-width:330px;margin-top:5px;box-shadow:none}
 @media(max-width:450px){.product-info-dialog .sprint-info-assignments{padding:10px 16px}.sprint-info-assignments .allocation-group .allocation-row{grid-template-columns:minmax(90px,1fr) minmax(75px,1fr) 18px;gap:6px}}
+
+/* Sprint day headers show dates only; team capacity is a single period total. */
+.sprint-mode .sprint-cell{padding-bottom:5px}
+.sprint-mode #summaryPeriod{color:#6f8368;font-size:10px;white-space:nowrap}

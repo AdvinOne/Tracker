@@ -143,9 +143,12 @@ $('productFilters').addEventListener('input',e=>{
 });
 
 function calculateSprintLoads(taskList,members){
-  const loads=Array.from({length:totalSlots},()=>({totals:Object.fromEntries(members.map(p=>[p.id,0]))}));
+  // In sprint mode an allocation is a share of the whole selected two-week period.
+  // The calendar dates on the story are scheduling only; count each assignment once.
+  const loads=Array.from({length:isSprint?1:totalSlots},()=>({totals:Object.fromEntries(members.map(p=>[p.id,0]))}));
   for(const task of taskList){
-    for(let i=task.start;i<=task.end;i++)for(const a of task.assignments){
+    const first=isSprint?0:task.start,last=isSprint?0:task.end;
+    for(let i=first;i<=last;i++)for(const a of task.assignments){
       if(Object.hasOwn(loads[i].totals,a.id))loads[i].totals[a.id]+=a.pct;
     }
   }
@@ -164,7 +167,7 @@ function renderSprintIndicators(loads){
   }
 }
 function renderSummary(loads){
-  const totals=loads[selected].totals;
+  const totals=loads[isSprint?0:selected].totals;
   $('average').innerHTML=`${Math.round(Object.values(totals).reduce((n,p)=>n+p,0)/team.length)}<small>%</small>`;
   $('teamCount').textContent=`${team.length} человек`;
   $('people').innerHTML=groups.map(([role,label])=>{const members=team.filter(p=>p.role===role);if(!members.length)return '';return `<section class="competency-group" aria-label="${label}"><div class="competency-label" title="${label}">${role}<span>${members.length}</span></div><div class="competency-people">${members.map(p=>{const pct=totals[p.id];return `<div class="person-card ${pct>100?'over':pct>=80?'full':''}" data-member="${p.id}" style="${loadTone(pct)}" title="${p.last} ${p.first} · ${p.role} · ${pct}%"><span class="load-value">${pct}%</span><b>${p.first}</b><small>${p.last}</small><div class="load-meter"><i style="width:${Math.min(100,pct)}%"></i></div></div>`}).join('')}</div></section>`}).join('');
@@ -172,8 +175,9 @@ function renderSummary(loads){
 function renderTimeline(){
   $('prev').disabled=isSprint?!validSprintDate(dateISO(sprintDate(-14))):base===0;$('next').disabled=isSprint?!validSprintDate(dateISO(sprintDate(14))):base===totalSlots-visibleSprints;
   $('months').innerHTML=isSprint?[0,7].map(i=>`<div>${sprintText(i).split(' ·')[0]} – ${sprintText(i+6).split(' ·')[0]}</div>`).join(''):Array.from({length:6},(_,i)=>`<div>${months[base/2+i]}</div>`).join('');
-  $('sprints').innerHTML=Array.from({length:visibleSprints},(_,j)=>{const i=base+j,date=isSprint?sprintDate(i):null;return `<div class="sprint-cell ${selected===i?'selected':''}${weekend(i)?' weekend':''}" data-sprint="${i}"><b title="${isSprint?sprintText(i):'Спринт '+(i+1)}">${isSprint?date.getUTCDate():'С'+(i+1)}</b><small>${isSprint?weekDays[date.getUTCDay()]:sprintText(i).split(' ·')[0]}</small><span class="sprint-overload" hidden role="img" aria-label="Есть участники с загрузкой больше 100%"></span><div class="sprint-load" role="progressbar" aria-label="Загрузка команды" aria-valuemin="0" aria-valuemax="100"><i class="sprint-load-fill"></i></div></div>`}).join('');
-  $('summarySprint').innerHTML=Array.from({length:totalSlots},(_,i)=>`<option value="${i}">${sprintText(i)}</option>`).join('');$('summarySprint').value=selected;
+  $('sprints').innerHTML=Array.from({length:visibleSprints},(_,j)=>{const i=base+j,date=isSprint?sprintDate(i):null;return `<div class="sprint-cell ${selected===i?'selected':''}${weekend(i)?' weekend':''}" data-sprint="${i}"><b title="${isSprint?sprintText(i):'Спринт '+(i+1)}">${isSprint?date.getUTCDate():'С'+(i+1)}</b><small>${isSprint?weekDays[date.getUTCDay()]:sprintText(i).split(' ·')[0]}</small>${isSprint?'':'<span class="sprint-overload" hidden role="img" aria-label="Есть участники с загрузкой больше 100%"></span><div class="sprint-load" role="progressbar" aria-label="Загрузка команды" aria-valuemin="0" aria-valuemax="100"><i class="sprint-load-fill"></i></div>'}</div>`}).join('');
+  if(isSprint)$('summaryPeriod').textContent='За спринт: '+sprintText(0).split(' ·')[0]+' – '+sprintText(13).split(' ·')[0];
+  else{$('summarySprint').innerHTML=Array.from({length:totalSlots},(_,i)=>`<option value="${i}">${sprintText(i)}</option>`).join('');$('summarySprint').value=selected;}
   renderRows();renderDerived();
 }
 function renderRows(){
@@ -273,7 +277,7 @@ function renderSprintSummaries(){
 function renderDerived(){
   renderProductSummaries();
   const sprintLoads=calculateSprintLoads(tasks,team);
-  renderProductFilters();renderPriorityFilters();renderSummary(sprintLoads);renderSprintIndicators(sprintLoads);
+  renderProductFilters();renderPriorityFilters();renderSummary(sprintLoads);if(!isSprint)renderSprintIndicators(sprintLoads);
   const visibleIds=new Set(tasks.filter(visibleTask).map(t=>t.id));
   selectedTaskIds=new Set([...selectedTaskIds].filter(id=>visibleIds.has(id)));
   $('clearTaskSelection').hidden=selectedTaskIds.size<2;
@@ -397,7 +401,7 @@ $('addPerson').onclick=()=>{if(!allocationTask())return;$('personPicker').hidden
 $('personSearch').oninput=options;
 $('personOptions').onclick=e=>{const id=e.target.closest('[data-add]')?.dataset.add,state=allocationTask();if(id&&state&&!state.assignments.some(a=>a.id===id)){state.assignments.push({id,pct:50});$('personPicker').hidden=true;renderAllocations();save()}};
 document.addEventListener('click',e=>{if(!e.target.closest('.add-person'))$('personPicker').hidden=true});document.addEventListener('keydown',e=>{if(e.key==='Escape')$('personPicker').hidden=true});
-$('summarySprint').onchange=e=>{selected=+e.target.value;base=Math.floor(selected/visibleSprints)*visibleSprints;renderTimeline()};
+$('summarySprint').onchange=e=>{if(isSprint)return;selected=+e.target.value;base=Math.floor(selected/visibleSprints)*visibleSprints;renderTimeline()};
 $('sprints').onclick=e=>{const cell=e.target.closest('[data-sprint]');if(cell){selected=+cell.dataset.sprint;renderTimeline()}};
 function updateSprintDates(){
   $('sprintStart').value=sprintStart;$('sprintEnd').value=dateISO(sprintDate(13));
@@ -535,8 +539,8 @@ if(isSprint){
   document.querySelector('main').classList.add('sprint-mode');
   $('sprintDates').hidden=false;$('prev').setAttribute('aria-label','Предыдущий спринт');$('next').setAttribute('aria-label','Следующий спринт');
   $('taskColumnLabel').textContent='ПРОДУКТ / ЭПИК / СТОРЯ';$('addTask').textContent='＋ Сторя';$('emptyTasks').textContent='＋ Добавить первую сторю';
-  document.querySelector('label[for="summarySprint"]').textContent='За день';
-  document.querySelector('.allocation-header span:nth-child(2)').textContent='ЗАГРУЗКА НА ДЕНЬ';
+  document.querySelector('label[for="summarySprint"]').hidden=true;$('summarySprint').hidden=true;$('summaryPeriod').hidden=false;
+  document.querySelector('.allocation-header span:nth-child(2)').textContent='ЗАГРУЗКА НА СПРИНТ';
   $('leaderControl').hidden=false;
   $('taskLeader').innerHTML='<option value="">Не назначен</option>'+team.map(p=>`<option value="${p.id}">${esc(p.first+' '+p.last)}</option>`).join('');
   $('taskLeader').onchange=e=>assignTaskLeader(e.target.value);

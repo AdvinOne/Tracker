@@ -53,13 +53,20 @@ test('Empty sprint starts empty and supports creating first product, epic and st
     assert.equal(t.qa('.task-row').length,1);assert.equal(t.qa('.epic-summary').length,1);assert.equal(t.saved().tasks[0].product,'First product');
   }finally{t.dom.window.close();}
 });
-test('Daily allocation includes filtered stories, uses same team, and group moves stop at day 14',()=>{
+test('Sprint allocation sums each story once regardless of dates or filters, and group moves stop at day 14',()=>{
   const t=setup(),season=setup({mode:'season'});try{
     assert.equal(t.q('#teamCount').textContent,season.q('#teamCount').textContent);assert.equal(t.qa('[data-member]').length,12);
-    t.q('[data-sprint="2"]').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');
+    assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');
+    assert.equal(t.q('#summarySprint').hidden,true);assert.equal(t.q('#summaryPeriod').textContent,'За спринт: 7 дек – 20 дек');
+    assert.equal(t.qa('#sprints .sprint-load').length,0);
+    t.q('[data-sprint="13"]').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');
     t.q('[data-product-toggle="Same product"]').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');assert.equal(t.q('[data-task-id="s1"]').hidden,true);
     t.q('[data-product-toggle="Same product"]').click();
     const bar=t.q('[data-task-id="s3"] .task-bar');for(let i=0;i<15;i++)bar.dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));assert.equal(t.saved().tasks.find(x=>x.id==='s3').end,13);
+    assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');
+    t.q('#next').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'60%');
+    assert.equal(t.q('#summaryPeriod').textContent,'За спринт: 21 дек – 3 янв');
+    assert.equal(season.qa('#sprints .sprint-load').length,12);assert.equal(season.q('#summarySprint').hidden,false);
     assert.equal(season.qa('.sprint-cell').length,12);assert.equal(season.qa('.epic-summary').length,0);assert.equal(season.q('[data-task-id="season"] .task-name').value,'Season task');
   }finally{t.dom.window.close();season.dom.window.close();}
 });
