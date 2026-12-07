@@ -419,14 +419,63 @@ ensureVisibleSelection();renderTimeline();renderAllocations();persist();
 const zoom={x:100,y:100};
 try{const stored=JSON.parse(localStorage.getItem('rhythm-zoom-v1'));if(stored){if(Number.isFinite(stored.x))zoom.x=Math.max(50,Math.min(300,stored.x));if(Number.isFinite(stored.y))zoom.y=Math.max(75,Math.min(250,stored.y));}}catch{}
 const sheet=document.querySelector('.timeline'),sheetScroll=document.querySelector('.timeline-scroll');
+const defaultTaskColumnWidth=240,minTaskColumnWidth=180,maxTaskColumnWidth=960;
+const columnWidthKey='rhythm-task-column-width-v1',columnResize=$('taskColumnResize');
+let taskColumnWidth=defaultTaskColumnWidth,columnDrag=null;
+try{const stored=JSON.parse(localStorage.getItem(columnWidthKey));if(Number.isFinite(stored))taskColumnWidth=Math.max(minTaskColumnWidth,Math.min(maxTaskColumnWidth,Math.round(stored)));}catch{}
+function columnWidthLimit(){return sheetScroll.clientWidth?Math.max(minTaskColumnWidth,Math.min(maxTaskColumnWidth,sheetScroll.clientWidth-100)):maxTaskColumnWidth}
+function effectiveColumnWidth(){return Math.min(taskColumnWidth,columnWidthLimit())}
+function sizeTimeline(){
+  const column=effectiveColumnWidth();
+  // Keep the sprint grid tied to the original viewport baseline, not the resized column.
+  const width=column+Math.max(480,sheetScroll.clientWidth-defaultTaskColumnWidth)*zoom.x/100;
+  sheet.style.setProperty('--task-column-width',`${column}px`);
+  sheet.style.width=`${width}px`;
+  columnResize.setAttribute('aria-valuemax',String(columnWidthLimit()));
+  columnResize.setAttribute('aria-valuenow',String(column));
+  columnResize.setAttribute('aria-valuetext',`${column} пикс.`);
+  return width;
+}
+function saveColumnWidth(){try{localStorage.setItem(columnWidthKey,JSON.stringify(taskColumnWidth))}catch{}}
+function setColumnWidth(width){
+  taskColumnWidth=Math.max(minTaskColumnWidth,Math.min(columnWidthLimit(),Math.round(width)));
+  sizeTimeline();
+}
+columnResize.addEventListener('pointerdown',e=>{
+  if(e.button!==0||columnDrag)return;
+  e.preventDefault();columnResize.focus({preventScroll:true});
+  columnDrag={id:e.pointerId,x:e.clientX,width:effectiveColumnWidth(),original:taskColumnWidth};
+  columnResize.setPointerCapture(e.pointerId);
+  document.body.classList.add('resizing-task-column');
+});
+columnResize.addEventListener('pointermove',e=>{
+  if(columnDrag?.id!==e.pointerId)return;
+  setColumnWidth(columnDrag.width+e.clientX-columnDrag.x);
+});
+function finishColumnResize(commit){
+  if(!columnDrag)return;
+  const drag=columnDrag;columnDrag=null;
+  document.body.classList.remove('resizing-task-column');
+  if(columnResize.hasPointerCapture(drag.id))columnResize.releasePointerCapture(drag.id);
+  if(commit)saveColumnWidth();else{taskColumnWidth=drag.original;sizeTimeline();}
+}
+columnResize.addEventListener('pointerup',e=>{if(columnDrag?.id===e.pointerId)finishColumnResize(true)});
+for(const event of ['pointercancel','lostpointercapture'])columnResize.addEventListener(event,e=>{if(columnDrag?.id===e.pointerId)finishColumnResize(false)});
+columnResize.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&columnDrag){e.preventDefault();finishColumnResize(false);return;}
+  if(columnDrag||e.altKey||e.ctrlKey||e.metaKey||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+  e.preventDefault();
+  const step=e.shiftKey?50:10;
+  setColumnWidth(e.key==='Home'?minTaskColumnWidth:e.key==='End'?columnWidthLimit():effectiveColumnWidth()+(e.key==='ArrowRight'?step:-step));
+  saveColumnWidth();
+});
 function applyZoom(persist=true){
   const oldWidth=sheet.offsetWidth;
-  const center=(sheetScroll.scrollLeft+sheetScroll.clientWidth/2)/oldWidth;
-  const width=240+Math.max(480,sheetScroll.clientWidth-240)*zoom.x/100;
-  sheet.style.width=`${width}px`;
+  const center=oldWidth?(sheetScroll.scrollLeft+sheetScroll.clientWidth/2)/oldWidth:0;
+  const width=sizeTimeline();
   sheet.style.setProperty('--row-height',`${Math.round(32*zoom.y/100)}px`);
   sheet.classList.toggle('extra-dense',zoom.y<90);
-  sheetScroll.scrollLeft=Math.max(0,center*width-sheetScroll.clientWidth/2);
+  if(Math.abs(oldWidth-width)>1&&!columnDrag)sheetScroll.scrollLeft=Math.max(0,center*width-sheetScroll.clientWidth/2);
   $('zoomX').value=zoom.x;$('zoomY').value=zoom.y;
   $('zoomXValue').textContent=`${zoom.x}%`;$('zoomYValue').textContent=`${zoom.y}%`;
   if(persist)try{localStorage.setItem('rhythm-zoom-v1',JSON.stringify(zoom))}catch{}

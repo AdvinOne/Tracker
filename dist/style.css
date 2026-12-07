@@ -363,3 +363,14 @@ body.reordering-task,body.reordering-task *{cursor:grabbing!important;user-selec
 .product-info-share:hover,.product-info-share:focus-visible{background:#f0f4eb;color:#344d29}
 .product-share-feedback{margin:4px 24px 0;color:#75826e;font-size:11px}
 .product-share-fallback{margin:6px 24px 0}.product-share-fallback input{width:100%;padding:7px;border:1px solid #dfe5d8;border-radius:4px;font-size:12px}
+
+/* Resize only the task column; every sprint keeps its independent zoom width. */
+.timeline{--task-column-width:240px}
+.timeline-head,.sprint-head,.task-row,.product-summary{grid-template-columns:var(--task-column-width) minmax(0,1fr)}
+.timeline::before{left:var(--task-column-width)}
+.task-col-heading{position:relative;padding-right:12px}
+.task-column-resize{position:absolute;top:0;right:0;bottom:0;width:9px;cursor:col-resize;touch-action:none;z-index:10;outline-offset:-2px}
+.task-column-resize::after{content:'';position:absolute;top:4px;bottom:4px;right:2px;width:2px;border-radius:2px;background:#b7c2af}
+.task-column-resize:hover,.task-column-resize:focus-visible,.resizing-task-column .task-column-resize{background:#dce8d5}
+.task-column-resize:hover::after,.task-column-resize:focus-visible::after,.resizing-task-column .task-column-resize::after{background:#527545}
+body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!important;user-select:none!important}
