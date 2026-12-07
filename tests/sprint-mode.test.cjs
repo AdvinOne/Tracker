@@ -256,3 +256,19 @@ test('Half-time on one of two working weeks is 25% of the sprint; weekend-only w
     assert.equal(load('my'),'50%'); // same five workdays after shifting the bar through Friday–Monday
   }finally{t.dom.window.close();}
 });
+test('Concurrent stories add their weighted load and overload is based on the entire sprint',()=>{
+  const fixture={...sprintPlan,tasks:[
+    {...story('s1','Epic A',0,4),assignments:[{id:'my',pct:50},{id:'sa',pct:100}]},
+    {...story('s2','Epic B',0,4),assignments:[{id:'my',pct:50},{id:'sa',pct:100}]},
+    {...story('s3','Epic A',7,11),assignments:[{id:'my',pct:100}]},
+    {...story('s4','Epic B',7,7),assignments:[{id:'sa',pct:50}]}
+  ]};
+  const t=setup({data:fixture});try{
+    const card=id=>t.q('[data-member="'+id+'"]');
+    assert.equal(card('my').querySelector('.load-value').textContent,'100%');
+    assert.equal(card('my').classList.contains('over'),false);
+    assert.equal(card('sa').querySelector('.load-value').textContent,'105%');
+    assert.equal(card('sa').classList.contains('over'),true);
+    assert.equal(t.q('#average').textContent,'17%');
+  }finally{t.dom.window.close();}
+});
