@@ -153,15 +153,18 @@ $('productFilters').addEventListener('input',e=>{
 });
 
 function calculateSprintLoads(taskList,members){
-  // In sprint mode an allocation is a share of the whole selected two-week period.
-  // The calendar dates on the story are scheduling only; count each assignment once.
+  // Sprint assignment percentages describe intensity during the story's working days.
+  // Sum the workload in percentage-days, then divide by the sprint's working days.
+  const slots=isSprint?workingOffsets():null;
   const loads=Array.from({length:isSprint?1:totalSlots},()=>({totals:Object.fromEntries(members.map(p=>[p.id,0]))}));
   for(const task of taskList){
     const first=isSprint?0:task.start,last=isSprint?0:task.end;
+    const weight=isSprint?workingRange(task.start,task.end,slots).count:1;
     for(let i=first;i<=last;i++)for(const a of task.assignments){
-      if(Object.hasOwn(loads[i].totals,a.id))loads[i].totals[a.id]+=a.pct;
+      if(Object.hasOwn(loads[i].totals,a.id))loads[i].totals[a.id]+=a.pct*weight;
     }
   }
+  if(isSprint)for(const id of Object.keys(loads[0].totals))loads[0].totals[id]=Math.round(loads[0].totals[id]/slots.length*1e8)/1e8;
   return loads.map(load=>({...load,average:members.length?Object.values(load.totals).reduce((sum,pct)=>sum+pct,0)/members.length:0,overloaded:members.filter(p=>load.totals[p.id]>100)}));
 }
 function renderSprintIndicators(loads){
@@ -180,7 +183,7 @@ function renderSummary(loads){
   const totals=loads[isSprint?0:selected].totals;
   $('average').innerHTML=`${Math.round(Object.values(totals).reduce((n,p)=>n+p,0)/team.length)}<small>%</small>`;
   $('teamCount').textContent=`${team.length} человек`;
-  $('people').innerHTML=groups.map(([role,label])=>{const members=team.filter(p=>p.role===role);if(!members.length)return '';return `<section class="competency-group" aria-label="${label}"><div class="competency-label" title="${label}">${role}<span>${members.length}</span></div><div class="competency-people">${members.map(p=>{const pct=totals[p.id];return `<div class="person-card ${pct>100?'over':pct>=80?'full':''}" data-member="${p.id}" style="${loadTone(pct)}" title="${p.last} ${p.first} · ${p.role} · ${pct}%"><span class="load-value">${pct}%</span><b>${p.first}</b><small>${p.last}</small><div class="load-meter"><i style="width:${Math.min(100,pct)}%"></i></div></div>`}).join('')}</div></section>`}).join('');
+  $('people').innerHTML=groups.map(([role,label])=>{const members=team.filter(p=>p.role===role);if(!members.length)return '';return `<section class="competency-group" aria-label="${label}"><div class="competency-label" title="${label}">${role}<span>${members.length}</span></div><div class="competency-people">${members.map(p=>{const pct=totals[p.id],pctText=isSprint?pct.toLocaleString('ru-RU',{maximumFractionDigits:2,useGrouping:false}):pct;return `<div class="person-card ${pct>100?'over':pct>=80?'full':''}" data-member="${p.id}" style="${loadTone(pct)}" title="${p.last} ${p.first} · ${p.role} · ${pctText}%"><span class="load-value">${pctText}%</span><b>${p.first}</b><small>${p.last}</small><div class="load-meter"><i style="width:${Math.min(100,pct)}%"></i></div></div>`}).join('')}</div></section>`}).join('');
 }
 function renderTimeline(){
   $('prev').disabled=isSprint?!validSprintDate(dateISO(sprintDate(-14))):base===0;$('next').disabled=isSprint?!validSprintDate(dateISO(sprintDate(14))):base===totalSlots-visibleSprints;
@@ -560,7 +563,7 @@ if(isSprint){
   $('sprintDates').hidden=false;$('prev').setAttribute('aria-label','Предыдущий спринт');$('next').setAttribute('aria-label','Следующий спринт');
   $('taskColumnLabel').textContent='ПРОДУКТ / ЭПИК / СТОРЯ';$('addTask').textContent='＋ Сторя';$('emptyTasks').textContent='＋ Добавить первую сторю';
   document.querySelector('label[for="summarySprint"]').hidden=true;$('summarySprint').hidden=true;$('summaryPeriod').hidden=false;
-  document.querySelector('.allocation-header span:nth-child(2)').textContent='ЗАГРУЗКА НА СПРИНТ';
+  document.querySelector('.allocation-header span:nth-child(2)').textContent='ЗАГРУЗКА В ДНИ СТОРИ';
   $('leaderControl').hidden=false;
   $('taskLeader').innerHTML='<option value="">Не назначен</option>'+team.map(p=>`<option value="${p.id}">${esc(p.first+' '+p.last)}</option>`).join('');
   $('taskLeader').onchange=e=>assignTaskLeader(e.target.value);

@@ -54,18 +54,18 @@ test('Empty sprint starts empty and supports creating first product, epic and st
     assert.equal(t.qa('.task-row').length,1);assert.equal(t.qa('.epic-summary').length,1);assert.equal(t.saved().tasks[0].product,'First product');
   }finally{t.dom.window.close();}
 });
-test('Sprint allocation sums each story once regardless of dates or filters, and group moves stop at the last workday',()=>{
+test('Sprint workload is weighted by story working days, includes filtered stories, and preserves load on moves',()=>{
   const t=setup(),season=setup({mode:'season'});try{
     assert.equal(t.q('#teamCount').textContent,season.q('#teamCount').textContent);assert.equal(t.qa('[data-member]').length,12);
-    assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');
+    assert.equal(t.q('[data-member="sa"] .load-value').textContent,'84%');
     assert.equal(t.q('#summarySprint').hidden,true);assert.equal(t.q('#summaryPeriod').textContent,'За спринт: 7 дек – 20 дек');
     assert.equal(t.qa('#sprints .sprint-load').length,0);
-    t.q('[data-sprint="11"]').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');
-    t.q('[data-product-toggle="Same product"]').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');assert.equal(t.q('[data-task-id="s1"]').hidden,true);
+    t.q('[data-sprint="11"]').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'84%');
+    t.q('[data-product-toggle="Same product"]').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'84%');assert.equal(t.q('[data-task-id="s1"]').hidden,true);
     t.q('[data-product-toggle="Same product"]').click();
     const bar=t.q('[data-task-id="s3"] .task-bar');for(let i=0;i<15;i++)bar.dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));assert.equal(t.saved().tasks.find(x=>x.id==='s3').end,11);
-    assert.equal(t.q('[data-member="sa"] .load-value').textContent,'240%');
-    t.q('#next').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'60%');
+    assert.equal(t.q('[data-member="sa"] .load-value').textContent,'84%');
+    t.q('#next').click();assert.equal(t.q('[data-member="sa"] .load-value').textContent,'6%');
     assert.equal(t.q('#summaryPeriod').textContent,'За спринт: 21 дек – 3 янв');
     assert.equal(season.qa('#sprints .sprint-load').length,12);assert.equal(season.q('#summarySprint').hidden,false);
     assert.equal(season.qa('.sprint-cell').length,12);assert.equal(season.qa('.epic-summary').length,0);assert.equal(season.q('[data-task-id="season"] .task-name').value,'Season task');
@@ -158,7 +158,7 @@ test('Story leader is a single responsible participant, appears by first name in
     task=t.saved().tasks.find(x=>x.id==='s1');
     assert.equal(task.leader,'my');assert.deepEqual(task.assignments,[{id:'sa',pct:60},{id:'my',pct:50}]);
     assert.equal(t.q('[data-task-id="s1"] .bar-leader').textContent,'Мария');
-    assert.equal(t.q('[data-member="my"] .load-value').textContent,'50%');
+    assert.equal(t.q('[data-member="my"] .load-value').textContent,'20%');
     t.q('#allocations [data-remove="my"]').click();
     task=t.saved().tasks.find(x=>x.id==='s1');
     assert.equal(task.leader,'');assert.deepEqual(task.assignments,[{id:'sa',pct:60}]);
@@ -233,5 +233,26 @@ test('Sprint bars count working days only; weekend-only legacy tasks remain visi
     assert.equal(t.q('[data-task-id="s2"]').classList.contains('is-weekend-only'),false);
     t.q('[data-sprint="7"]').click();t.q('#addTask').click();t.q('#storyName').value='Monday story';t.submit();
     const created=t.saved().tasks.find(x=>x.name==='Monday story');assert.equal(created.start,7);assert.equal(created.end,7);
+  }finally{t.dom.window.close();}
+});
+test('Half-time on one of two working weeks is 25% of the sprint; weekend-only work contributes zero',()=>{
+  const fixture={...sprintPlan,tasks:[
+    {...story('s1','Epic A',0,4),assignments:[{id:'my',pct:50}]},
+    {...story('s2','Epic B',4,7),assignments:[{id:'sa',pct:75}]},
+    {...story('s3','Epic B',5,6),assignments:[{id:'sa',pct:100}]},
+    {...story('s4','Epic B',7,11),assignments:[{id:'ak',pct:100}]},
+    {...story('s5','Epic A',0,11),assignments:[{id:'aa',pct:100}]},
+    {...story('s6','Epic A',0,2),assignments:[{id:'dg',pct:25}]}
+  ]};
+  const t=setup({data:fixture});try{
+    const load=id=>t.q('[data-member="'+id+'"] .load-value').textContent;
+    assert.equal(load('my'),'25%');assert.equal(load('sa'),'15%');assert.equal(load('ak'),'50%');
+    assert.equal(load('aa'),'100%');assert.equal(load('dg'),'7,5%');
+    t.q('[data-task-id="s1"] [data-task-info]').click();
+    const input=t.q('#allocations [data-person="my"] [data-kind="range"]');input.value='100';input.dispatchEvent(new t.w.Event('input',{bubbles:true}));
+    assert.equal(load('my'),'50%');
+    t.q('.product-info-dialog .product-info-close').click();
+    t.q('[data-task-id="s1"] .task-bar').dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+    assert.equal(load('my'),'50%'); // same five workdays after shifting the bar through Friday–Monday
   }finally{t.dom.window.close();}
 });
