@@ -495,3 +495,6 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 .story-focus-chip button:hover,.story-focus-chip button:focus-visible{background:#dce8d3}
 .sprint-mode .epic-toggle:disabled{cursor:default;opacity:.6}
 @media(hover:none){.sprint-mode .story-focus-button{opacity:1}}
+
+.sprint-dates #sprintEnd[readonly]{background:transparent;border-color:transparent;cursor:default}
+.sprint-dates #sprintEnd[readonly]::-webkit-calendar-picker-indicator{display:none}

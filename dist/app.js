@@ -12,12 +12,23 @@ function validSprintDate(value){
   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
   const date=new Date(value+'T12:00:00Z');return Number.isFinite(+date)&&dateISO(date)===value&&value>='0001-01-01'&&value<='9999-12-18';
 }
+const sprintCadenceAnchor='2026-12-14',legacySprintStart='2026-12-07',dayMs=864e5,sprintMs=14*dayMs;
+const sprintAnchorMs=Date.parse(sprintCadenceAnchor+'T12:00:00Z');
+function cadenceDistance(value){return Date.parse(value+'T12:00:00Z')-sprintAnchorMs;}
+function scheduledSprintStart(value){return validSprintDate(value)&&cadenceDistance(value)%sprintMs===0;}
+function canonicalSprintStart(value){return value===legacySprintStart?sprintCadenceAnchor:value;}
+const earliestSprintStart=dateISO(new Date(sprintAnchorMs+Math.ceil(cadenceDistance('0001-01-01')/sprintMs)*sprintMs));
+const latestSprintStart=dateISO(new Date(sprintAnchorMs+Math.floor(cadenceDistance('9999-12-18')/sprintMs)*sprintMs));
 function defaultSprintStart(){
-  const now=new Date(),date=new Date(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate(),12));
-  date.setUTCDate(date.getUTCDate()-(date.getUTCDay()+6)%7);return dateISO(date);
+  const now=new Date(),today=dateISO(new Date(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate(),12)));
+  return dateISO(new Date(sprintAnchorMs+Math.floor(cadenceDistance(today)/sprintMs)*sprintMs));
 }
 let sprintStart=defaultSprintStart();
-if(isSprint)try{const stored=localStorage.getItem('rhythm-sprint-date-v1');if(validSprintDate(stored))sprintStart=stored;}catch{}
+if(isSprint)try{
+  const stored=canonicalSprintStart(localStorage.getItem('rhythm-sprint-date-v1'));
+  if(scheduledSprintStart(stored))sprintStart=stored;
+  localStorage.setItem('rhythm-sprint-date-v1',sprintStart);
+}catch{}
 function sprintDate(offset,start=sprintStart){const date=new Date(start+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+offset);return date;}
 const weekDays=['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
 function workingOffsets(){return Array.from({length:14},(_,i)=>i).filter(i=>![0,6].includes(sprintDate(i).getUTCDay()));}
@@ -43,6 +54,7 @@ const initial={id:'TASK-001',name:'Обновление личного каби�
 function validTask(t){return t&&typeof t.name==='string'&&typeof t.product==='string'&&Number.isInteger(t.start)&&Number.isInteger(t.end)&&t.start>=0&&t.end>=t.start&&t.end<totalSlots&&Array.isArray(t.assignments)&&(!isSprint||(validSprintDate(t.sprintStart)&&typeof t.epic==='string'&&!!t.epic.trim()&&!!t.product.trim()))}
 function cleanTask(t){
   const seen=new Set(),task={...t,id:typeof t.id==='string'&&t.id?t.id:crypto.randomUUID(),year,assignments:t.assignments.filter(a=>a&&team.some(p=>p.id===a.id)&&Number.isFinite(a.pct)&&a.pct>=0&&a.pct<=100&&!seen.has(a.id)&&seen.add(a.id))};
+  if(isSprint)task.sprintStart=canonicalSprintStart(task.sprintStart);
   if(isSprint&&Object.hasOwn(task,'leader')&&!task.assignments.some(a=>a.id===task.leader))task.leader='';
   return task;
 }
@@ -64,7 +76,13 @@ let sharedRouteHandled=null,focusedStoryId=null,preFocusActiveTaskId=null;
 // Collapse is a personal view preference, scoped to each sprint and stable epic key.
 const collapsedEpicsKey='rhythm-sprint-collapsed-epics-v1';
 const collapsedEpics=new Set();
-if(isSprint)try{const stored=JSON.parse(localStorage.getItem(collapsedEpicsKey));if(Array.isArray(stored))for(const id of stored)if(typeof id==='string')collapsedEpics.add(id);}catch{}
+if(isSprint)try{
+  const stored=JSON.parse(localStorage.getItem(collapsedEpicsKey));
+  if(Array.isArray(stored))for(const id of stored)if(typeof id==='string'){
+    try{const pair=JSON.parse(id);if(Array.isArray(pair)&&pair.length===2&&pair[0]===legacySprintStart){collapsedEpics.add(JSON.stringify([sprintCadenceAnchor,pair[1]]));continue;}}catch{}
+    collapsedEpics.add(id);
+  }
+}catch{}
 try{
   const saved=JSON.parse(localStorage.getItem(key));
   if(saved&&Array.isArray(saved.tasks)){
@@ -238,7 +256,7 @@ function renderSummary(loads){
   $('people').innerHTML=groups.map(([role,label])=>{const members=team.filter(p=>p.role===role);if(!members.length)return '';return `<section class="competency-group" aria-label="${label}"><div class="competency-label" title="${label}">${role}<span>${members.length}</span></div><div class="competency-people">${members.map(p=>{const pct=totals[p.id],pctText=isSprint?pct.toLocaleString('ru-RU',{maximumFractionDigits:2,useGrouping:false}):pct;return `<div class="person-card ${pct>100?'over':pct>=80?'full':''}" data-member="${p.id}" style="${loadTone(pct)}" title="${p.last} ${p.first} · ${p.role} · ${pctText}%"><span class="load-value">${pctText}%</span><b>${p.first}</b><small>${p.last}</small><div class="load-meter"><i style="width:${Math.min(100,pct)}%"></i></div></div>`}).join('')}</div></section>`}).join('');
 }
 function renderTimeline(){
-  $('prev').disabled=isSprint?!validSprintDate(dateISO(sprintDate(-14))):base===0;$('next').disabled=isSprint?!validSprintDate(dateISO(sprintDate(14))):base===totalSlots-visibleSprints;
+  $('prev').disabled=isSprint?sprintStart===earliestSprintStart:base===0;$('next').disabled=isSprint?sprintStart===latestSprintStart:base===totalSlots-visibleSprints;
   const slots=visibleOffsets();
   if(isSprint){
     const groups=workingWeekGroups(slots);
@@ -248,7 +266,7 @@ function renderTimeline(){
     stops.push('transparent 100%');document.querySelector('.timeline').style.setProperty('--week-break-gradient',`linear-gradient(to right,${stops.join(',')})`);
   }else $('months').innerHTML=Array.from({length:6},(_,i)=>`<div>${months[base/2+i]}</div>`).join('');
   $('sprints').innerHTML=slots.map((i,j)=>{const date=isSprint?sprintDate(i):null;return `<div class="sprint-cell ${selected===i?'selected':''}${weekBreak(slots,j)?' week-break':''}" data-sprint="${i}"><b title="${isSprint?sprintText(i):'Спринт '+(i+1)}">${isSprint?date.getUTCDate():'С'+(i+1)}</b><small>${isSprint?weekDays[date.getUTCDay()]:sprintText(i).split(' ·')[0]}</small>${isSprint?'':'<span class="sprint-overload" hidden role="img" aria-label="Есть участники с загрузкой больше 100%"></span><div class="sprint-load" role="progressbar" aria-label="Загрузка команды" aria-valuemin="0" aria-valuemax="100"><i class="sprint-load-fill"></i></div>'}</div>`}).join('');
-  if(isSprint)$('summaryPeriod').textContent='За спринт: '+sprintText(0).split(' ·')[0]+' – '+sprintText(13).split(' ·')[0];
+  if(isSprint)$('summaryPeriod').textContent='За спринт: '+sprintText(0).split(' ·')[0]+' – '+sprintText(11).split(' ·')[0];
   else{$('summarySprint').innerHTML=Array.from({length:totalSlots},(_,i)=>`<option value="${i}">${sprintText(i)}</option>`).join('');$('summarySprint').value=selected;}
   renderRows();renderDerived();
 }
@@ -512,11 +530,11 @@ document.addEventListener('click',e=>{if(!e.target.closest('.add-person'))$('per
 $('summarySprint').onchange=e=>{if(isSprint)return;selected=+e.target.value;base=Math.floor(selected/visibleSprints)*visibleSprints;renderTimeline()};
 $('sprints').onclick=e=>{const cell=e.target.closest('[data-sprint]');if(cell){selected=+cell.dataset.sprint;renderTimeline()}};
 function updateSprintDates(){
-  $('sprintStart').value=sprintStart;$('sprintEnd').value=dateISO(sprintDate(13));
+  $('sprintStart').value=sprintStart;$('sprintEnd').value=dateISO(sprintDate(11));
 }
 function switchSprintPeriod(next){
   if(!isSprint)return;
-  if(!validSprintDate(next)){updateSprintDates();return;}
+  if(!scheduledSprintStart(next)){updateSprintDates();return;}
   if(next===sprintStart){updateSprintDates();return;}
   cloud?.endAction();
   resetStoryFocus();const previous=allTasks();sprintStart=next;setPeriodTasks(previous);
@@ -654,9 +672,14 @@ if(isSprint){
   $('taskLeader').innerHTML='<option value="">Не назначен</option>'+team.map(p=>`<option value="${p.id}">${esc(p.first+' '+p.last)}</option>`).join('');
   $('taskLeader').onchange=e=>assignTaskLeader(e.target.value);
   for(const a of document.querySelectorAll('[data-plan-mode]'))if(a.dataset.planMode==='sprint')a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+  $('sprintStart').min=earliestSprintStart;$('sprintStart').max=latestSprintStart;$('sprintStart').step='14';
   updateSprintDates();
-  $('sprintStart').addEventListener('change',e=>switchSprintPeriod(e.target.value));
-  $('sprintEnd').addEventListener('change',e=>switchSprintPeriod(e.target.value&&Number.isFinite(+new Date(e.target.value+'T12:00:00Z'))?dateISO(sprintDate(-13,e.target.value)):''));
+  $('sprintStart').addEventListener('change',e=>{
+    const value=e.target.value;
+    if(!scheduledSprintStart(value)){updateSprintDates();showUndoNotice('Выберите начало спринта по двухнедельному расписанию.');return;}
+    switchSprintPeriod(value);
+  });
+  $('sprintEnd').addEventListener('change',updateSprintDates);
 }
 ensureVisibleSelection();renderTimeline();renderAllocations();persist();
 

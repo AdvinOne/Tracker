@@ -15,7 +15,7 @@ begin
  jsonb_build_object('path',array['name'],'value','Story'),
  jsonb_build_object('path',array['product'],'value',product_key),
  jsonb_build_object('path',array['epic'],'value',epic_key),
- jsonb_build_object('path',array['sprintStart'],'value','2026-12-07')));
+ jsonb_build_object('path',array['sprintStart'],'value','2026-12-14')));
  select payload into task_before from public.tracker_sprint_entities where board_id=board and id=task_id;
  perform public.tracker_sprint_mutate(board,product_id,'product',gen_random_uuid(),'patch','[{"path":["description"],"value":"Product text"},{"path":["name"],"value":"Renamed product"}]');
  perform public.tracker_sprint_mutate(board,epic_id,'epic',gen_random_uuid(),'patch','[{"path":["description"],"value":"Epic description"},{"path":["result"],"value":"Epic result"}]');

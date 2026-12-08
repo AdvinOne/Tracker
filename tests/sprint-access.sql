@@ -18,7 +18,7 @@ begin
  {"path":["name"],"value":"Sprint verification"},
  {"path":["product"],"value":"Test product"},
  {"path":["epic"],"value":"Test epic"},
- {"path":["sprintStart"],"value":"2026-12-07"},
+ {"path":["sprintStart"],"value":"2026-12-14"},
  {"path":["start"],"value":1},
  {"path":["end"],"value":4},
  {"path":["position"],"value":1024},
@@ -32,7 +32,7 @@ begin
  {"path":["name"],"value":"Second period"},
  {"path":["product"],"value":"Test product"},
  {"path":["epic"],"value":"Test epic"},
- {"path":["sprintStart"],"value":"2026-12-21"},
+ {"path":["sprintStart"],"value":"2026-12-28"},
  {"path":["start"],"value":0},
  {"path":["end"],"value":13}]');
  perform public.tracker_sprint_mutate(board,fixture_id,'task',gen_random_uuid(),'patch','[{"path":["epic"],"value":"Updated epic"},{"path":["description"],"value":"Independent text"}]');
@@ -40,8 +40,8 @@ begin
  'id',fixture_id,'kind','task','expected_deleted',false,'checks','[{"path":["epic"],"value":"Updated epic"}]'::jsonb,
  'action','patch','patches','[{"path":["epic"],"value":"Test epic"}]'::jsonb,'operation',gen_random_uuid())));
  select payload into doc from public.tracker_sprint_entities t where t.board_id=board and t.id=fixture_id;
- if doc->>'epic'<>'Test epic' or doc->>'description'<>'Independent text' or doc->>'sprintStart'<>'2026-12-07' or doc->'assignments'->>'sa'<>'50' then raise exception 'TEST_FAILED: sprint field independence/undo'; end if;
- if (select payload->>'sprintStart' from public.tracker_sprint_entities t where t.board_id=board and t.id=another)<>'2026-12-21' then raise exception 'TEST_FAILED: period independence'; end if;
+ if doc->>'epic'<>'Test epic' or doc->>'description'<>'Independent text' or doc->>'sprintStart'<>'2026-12-14' or doc->'assignments'->>'sa'<>'50' then raise exception 'TEST_FAILED: sprint field independence/undo'; end if;
+ if (select payload->>'sprintStart' from public.tracker_sprint_entities t where t.board_id=board and t.id=another)<>'2026-12-28' then raise exception 'TEST_FAILED: period independence'; end if;
  if exists(select 1 from public.tracker_entities t where t.board_id=board and t.id in (fixture_id,another))
  or (select count(*) from public.tracker_entities where board_id=board)<>initial_count
  then raise exception 'TEST_FAILED: season was changed'; end if;

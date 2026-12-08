@@ -11,7 +11,7 @@ declare
  task_id text:='task-test-'||gen_random_uuid()::text;
  fixture jsonb; doc jsonb;
 begin
- fixture:='[{"path":["name"],"value":"Verification"},{"path":["product"],"value":"Test product"},{"path":["epic"],"value":"Test epic"},{"path":["sprintStart"],"value":"2026-12-07"},{"path":["start"],"value":0},{"path":["end"],"value":4}]'::jsonb;
+ fixture:='[{"path":["name"],"value":"Verification"},{"path":["product"],"value":"Test product"},{"path":["epic"],"value":"Test epic"},{"path":["sprintStart"],"value":"2026-12-14"},{"path":["start"],"value":0},{"path":["end"],"value":4}]'::jsonb;
  perform public.tracker_sprint_mutate(board,'t:'||story_id,'task',gen_random_uuid(),'patch',fixture);
  perform public.tracker_sprint_mutate(board,'t:'||task_id,'task',gen_random_uuid(),'patch',
  jsonb_build_array(jsonb_build_object('path',jsonb_build_array('parentStoryId'),'value',story_id))||fixture||

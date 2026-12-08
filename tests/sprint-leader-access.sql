@@ -12,7 +12,7 @@ begin
  {"path":["name"],"value":"Leader verification"},
  {"path":["product"],"value":"Test product"},
  {"path":["epic"],"value":"Test epic"},
- {"path":["sprintStart"],"value":"2026-12-07"},
+ {"path":["sprintStart"],"value":"2026-12-14"},
  {"path":["assignments","sa"],"value":25}]');
  perform public.tracker_sprint_mutate(board,fixture_id,'task',gen_random_uuid(),'patch','[
  {"path":["assignments","my"],"value":50},{"path":["leader"],"value":"my"}]');
