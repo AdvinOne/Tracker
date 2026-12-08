@@ -393,3 +393,40 @@ test('Story task hierarchy ends the branch at the final visible child and respec
     q('[data-epic-toggle]').click();q('[data-priority-filter="S"]').click();assert.equal(q('[data-task-id="c2"]').classList.contains('is-last-child-task'),true);
   }finally{t.dom.window.close();}
 });
+
+test('Story focus isolates the story and all its tasks without changing workload, data, filters or collapsed epics',async()=>{
+  const parent={...story('s1','Epic A',0,4),priority:'M'},child={...story('c1','Epic A',0,1),parentStoryId:'s1',priority:'S',assignments:[{id:'my',pct:50}]};
+  const fixture={...sprintPlan,tasks:[parent,child,story('s2','Epic B',1,2),story('s3','Epic B',2,4),story('s4','Epic A',0,0,'2026-12-21'),story('s5','Other epic',1,4,start,'Other product')]};
+  const t=setup({data:fixture,cloud:true}),season=setup({mode:'season'});try{
+    await Promise.resolve();
+    const q=t.q,qa=t.qa,visible=()=>qa('.task-row:not([hidden])').map(r=>r.dataset.taskId);
+    assert.equal(qa('[data-story-focus]').length,4);assert.equal(q('[data-task-id="c1"] [data-story-focus]'),null);
+    assert.equal(season.qa('[data-story-focus]').length,0);assert.equal(season.q('#storyFocusChip').hidden,true);
+    q('[data-priority-filter="S"]').click();q('[data-product-toggle="Other product"]').click();
+    qa('[data-epic-toggle]').find(b=>b.dataset.epicToggle===JSON.stringify(['Same product','Epic B'])).click();
+    assert.deepEqual(visible(),['s1']);
+    const before=t.saved(),collapsed=t.local.getItem('rhythm-sprint-collapsed-epics-v1'),captures=t.w.shared.captures.length,load=q('[data-member="my"] .load-value').textContent;
+    q('[data-task-id="s1"] [data-story-focus]').click();
+    assert.deepEqual(visible(),['s1','c1']);assert.equal(q('#storyFocusChip').hidden,false);
+    assert.equal(q('[data-task-id="s1"] [data-story-focus]').getAttribute('aria-pressed'),'true');
+    assert.equal(qa('.epic-summary').length,1);assert.equal(qa('.product-summary:not(.epic-summary)').length,1);
+    assert.equal(q('[data-member="my"] .load-value').textContent,load);
+    assert.equal(q('[data-priority-filter="S"]').disabled,true);assert.equal(q('[data-product-toggle="Other product"]').disabled,true);
+    assert.equal(t.w.shared.captures.length,captures);
+    q('#clearStoryFocus').click();assert.equal(q('#storyFocusChip').hidden,true);assert.deepEqual(visible(),['s1']);
+    assert.equal(q('[data-priority-filter="S"]').disabled,false);assert.equal(q('[data-priority-filter="S"]').getAttribute('aria-pressed'),'false');
+    assert.equal(t.local.getItem('rhythm-sprint-collapsed-epics-v1'),collapsed);
+    assert.deepEqual(t.saved(),before);assert.equal(t.w.shared.captures.length,captures);
+    q('[data-task-id="s1"] [data-story-focus]').click();q('#next').click();
+    assert.equal(q('#storyFocusChip').hidden,true);assert.deepEqual(visible(),['s4']);
+    q('#prev').click();assert.deepEqual(visible(),['s1']);
+  }finally{t.dom.window.close();season.dom.window.close();}
+});
+test('Story focus ends automatically when the focused story is removed remotely',async()=>{
+  const t=setup({cloud:true});try{
+    await Promise.resolve();
+    t.q('[data-task-id="s1"] [data-story-focus]').click();assert.equal(t.q('#storyFocusChip').hidden,false);
+    t.w.shared.change({...sprintPlan,tasks:sprintPlan.tasks.filter(t=>t.id!=='s1')});
+    assert.equal(t.q('#storyFocusChip').hidden,true);assert.equal(t.q('[data-task-id="s2"]').hidden,false);
+  }finally{t.dom.window.close();}
+});
