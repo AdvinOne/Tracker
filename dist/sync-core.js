@@ -5,7 +5,7 @@
     const result=new Map();
     function taskEntity(task,index,deleted){
       const payload={name:task.name,product:task.product,start:task.start,end:task.end,position:task.position??index*1024,assignments:Object.fromEntries(task.assignments.map(a=>[a.id,a.pct]))};
-      for(const field of ['description','result','epic','sprintStart','leader'])if(typeof task[field]==='string')payload[field]=task[field];
+      for(const field of ['description','result','epic','sprintStart','leader','parentStoryId'])if(typeof task[field]==='string')payload[field]=task[field];
       if(priorityCodes.includes(task.priority))payload.priority=task.priority;
       return {id:'t:'+task.id,kind:'task',deleted,payload};
     }
@@ -27,8 +27,13 @@
     const operations=[];
     for(const [id,item] of after){
       const old=before.get(id),patches=[];
-      for(const [field,value] of Object.entries(item.payload)){
-        if(field==='assignments'){
+      const fields=Object.entries(item.payload);
+      if(item.payload.parentStoryId)fields.sort(([a],[b])=>(b==='parentStoryId')-(a==='parentStoryId'));
+      for(const [field,value] of fields){
+        if(field==='assignments'&&item.payload.parentStoryId){
+          // The one assignee and their allocation form a single atomic value.
+          if(JSON.stringify(old?.payload.assignments)!==JSON.stringify(value))patches.push({path:[field],value});
+        }else if(field==='assignments'){
           const previous=old?.payload.assignments||{};
           for(const member of new Set([...Object.keys(previous),...Object.keys(value)])){
             if(previous[member]!==value[member])patches.push(member in value?{path:['assignments',member],value:value[member]}:{path:['assignments',member],remove:true});
@@ -75,7 +80,7 @@
       const p=entity.payload;
       if(typeof p.name!=='string'||typeof p.product!=='string'||!Number.isInteger(p.start)||!Number.isInteger(p.end)||p.start<0||p.end<p.start||p.end>23||!p.assignments||typeof p.assignments!=='object')continue;
       const task={id:entity.id.slice(2),year:2027,name:p.name,product:p.product,start:p.start,end:p.end,position:p.position||0,assignments:Object.entries(p.assignments).filter(([id,pct])=>Number.isFinite(pct)&&pct>=0&&pct<=100).map(([id,pct])=>({id,pct}))};
-      for(const field of ['description','result','epic','sprintStart','leader'])if(typeof p[field]==='string')task[field]=p[field];
+      for(const field of ['description','result','epic','sprintStart','leader','parentStoryId'])if(typeof p[field]==='string')task[field]=p[field];
       if(priorityCodes.includes(p.priority))task.priority=p.priority;
       if(entity.deleted)trash.push({task,index:0,deletedAt:entity.updated_at||''});else tasks.push(task);
     }
@@ -97,16 +102,20 @@
       if(!epics.has(epic))epics.set(epic,[]);
       epics.get(epic).push(task);
     }
-    return [...products.values()].flatMap(epics=>[...epics.values()].flat());
+    return [...products.values()].flatMap(epics=>[...epics.values()].flatMap(list=>{
+      const stories=list.filter(t=>!t.parentStoryId),children=list.filter(t=>t.parentStoryId);
+      const ids=new Set(stories.map(t=>t.id));
+      return [...stories.flatMap(story=>[story,...children.filter(t=>t.parentStoryId===story.id)]),...children.filter(t=>!ids.has(t.parentStoryId))];
+    }));
   }
   function reorderProductTasks(tasks,sourceId,targetId,after=false,byEpic=false){
     const source=tasks.find(t=>t.id===sourceId),target=tasks.find(t=>t.id===targetId);
-    if(!source||!target||source===target||source.product.trim()!==target.product.trim()||(byEpic&&(source.epic||'').trim()!==(target.epic||'').trim()))return tasks;
+    if(!source||!target||source===target||source.product.trim()!==target.product.trim()||(byEpic&&((source.epic||'').trim()!==(target.epic||'').trim()||(source.parentStoryId||'')!==(target.parentStoryId||''))))return tasks;
     const grouped=(byEpic?groupEpicTasks:groupProductTasks)(tasks),reordered=grouped.filter(t=>t.id!==sourceId);
     reordered.splice(reordered.findIndex(t=>t.id===targetId)+(after?1:0),0,source);
     if(reordered.every((t,i)=>t===tasks[i]))return tasks;
     // Persist the entire contiguous order so a refresh cannot split product groups.
-    return reordered.map((t,i)=>t.position===i*1024?t:{...t,position:i*1024});
+    return (byEpic?groupEpicTasks(reordered):reordered).map((t,i)=>t.position===i*1024?t:{...t,position:i*1024});
   }
   function summarizeProducts(tasks){
     const products=new Map();

@@ -461,3 +461,18 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 .sprint-mode .epic-toggle:hover,.sprint-mode .epic-toggle:focus-visible{background:#dfe8d7;color:#344d29}
 .sprint-mode .epic-toggle span{display:block;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-1px) rotate(45deg)}
 .sprint-mode .epic-toggle[aria-expanded="false"] span{transform:translateX(-1px) rotate(-45deg)}
+
+/* Sprint work items: add menu and one nested level below the story. */
+.sprint-add-wrap{position:relative;flex:none;display:flex;align-items:center}
+.sprint-mode #addTask{min-width:30px;padding:3px 10px;font-size:15px;line-height:1}
+.sprint-add-menu{position:absolute;z-index:30;top:calc(100% + 5px);left:0;width:108px;padding:4px;background:#fff;border:1px solid #dce3d6;border-radius:6px;box-shadow:0 5px 18px #263a2520}
+.sprint-add-menu button{display:block;text-align:left;width:100%;padding:7px 9px;background:none;border:0;color:#52634b;border-radius:4px;font-size:11px}
+.sprint-add-menu button:hover:not(:disabled),.sprint-add-menu button:focus-visible{background:#eef4e9}
+.sprint-add-menu button:disabled{opacity:.45;cursor:default}
+.sprint-mode .task-row.is-child-task .task-info{padding-left:46px}
+.sprint-mode .task-row.is-child-task .task-reorder{left:27px}
+.sprint-mode .task-row.is-child-task .task-info::before{content:'';position:absolute;left:24px;top:0;bottom:0;border-left:1px solid #e4e9df;pointer-events:none}
+.sprint-mode .task-row.is-child-task .task-bar{background:color-mix(in srgb,var(--product-color) 12%,white)}
+.sprint-mode .task-row.has-child-tasks .task-name{font-weight:600}
+
+.story-workload-note{font-size:11px;color:#73846d;margin:0 0 10px}
