@@ -2,7 +2,7 @@
   const core=root.TrackerSyncCore;
   class SharedTracker {
     constructor(config,onChange,onStatus){
-      this.config=config;this.onChange=onChange;this.onStatus=onStatus;
+      this.config=config;this.onChange=onChange;this.onStatus=onStatus;this.codec=config.codec||core;
       this.client=root.trackerClient;
       this.stopped=false;this.undoing=false;this.history=new core.UndoHistory(5);this.actionKey=null;
       this.storageKey='rhythm-cloud-'+(config.scope?config.scope+'-':'')+config.boardId;
@@ -13,11 +13,11 @@
     }
     overlay(){const map=new Map([...this.entities].map(([id,e])=>[id,structuredClone(e)]));for(const op of this.pending)core.applyOperation(map,op);return map;}
     cache(){try{localStorage.setItem(this.storageKey,JSON.stringify({entities:[...this.entities],pending:this.pending}))}catch{}}
-    emit(){if(this.stopped)return;const next=this.overlay();if(this.onChange(core.toPlan(next))!==false)this.localView=next;this.cache();}
+    emit(){if(this.stopped)return;const next=this.overlay();if(this.onChange(this.codec.toPlan(next))!==false)this.localView=next;this.cache();}
     status(){this.onStatus(!navigator.onLine?'offline':this.failure?'retrying':this.pending.length?'saving':'saved');}
     capture(plan){
       if(!this.ready||this.stopped||this.undoing)return;
-      const next=core.toEntities(plan),ops=core.diffEntities(this.localView,next);
+      const next=this.codec.toEntities(plan),ops=core.diffEntities(this.localView,next);
       if(!ops.length){this.status();return;}
       this.history.record(this.localView,next,this.actionKey);
       for(const op of ops){op.operation=crypto.randomUUID();this.pending.push(op);}
@@ -61,7 +61,7 @@
       this.refreshing=(async()=>{
         const read=()=>this.client.from(this.entityTable).select('*').eq('board_id',this.config.boardId);
         let data=[];
-        if(this.config.scope==='sprint'){
+        if(['sprint','backlog'].includes(this.config.scope)){
           // A year of two-week plans can exceed the API's default row limit.
           // Keyset pagination keeps the full sprint history in the local overlay.
           let after=null;

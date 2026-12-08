@@ -10,7 +10,7 @@
   function error(message){$('authError').textContent=message;$('authError').hidden=!message;}
   function loading(value){busy=value;$('loginSubmit').disabled=value;$('loginSubmit').textContent=value?'Подключение…':'Войти';$('loginMember').disabled=value;$('loginPassword').disabled=value;}
   function clearPlanCache(){
-    for(const key of ['rhythm-plan-2027-v2','rhythm-task-v1','rhythm-pre-cloud-backup-2027','rhythm-cloud-'+config.boardId,'rhythm-sprint-plan-v1','rhythm-cloud-sprint-'+config.boardId])try{localStorage.removeItem(key);}catch{}
+    for(const key of ['rhythm-plan-2027-v2','rhythm-task-v1','rhythm-pre-cloud-backup-2027','rhythm-cloud-'+config.boardId,'rhythm-sprint-plan-v1','rhythm-cloud-sprint-'+config.boardId,'rhythm-cloud-backlog-'+config.boardId,'rhythm-backlog-product-v1','rhythm-backlog-priorities-v1'])try{localStorage.removeItem(key);}catch{}
   }
   async function authorize(session){
     if(!session)return false;

@@ -498,3 +498,49 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 
 .sprint-dates #sprintEnd[readonly]{background:transparent;border-color:transparent;cursor:default}
 .sprint-dates #sprintEnd[readonly]::-webkit-calendar-picker-indicator{display:none}
+
+/* Independent product backlog. No dates, capacity strip or timeline. */
+.backlog-mode .backlog-sheet{flex:1;min-height:0;overflow:auto;margin:0 0 8px;padding:12px;background:#fff;border:1px solid var(--border);border-radius:5px}
+.backlog-mode .backlog-heading{display:flex;align-items:center;gap:10px;margin-bottom:11px}
+.backlog-mode .backlog-heading h2{margin:0;font-size:13px;font-weight:600}
+.backlog-mode .backlog-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.backlog-mode .backlog-products{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0}
+.backlog-mode .backlog-product{display:flex;align-items:center;gap:6px;color:#718068;border:1px solid #dfe5db;background:#fff;border-radius:4px;padding:4px 7px;font-size:11px;text-align:left}
+.backlog-mode .backlog-product[aria-pressed="true"]{color:#465b3e;border-color:#bdcfb1;background:#eff5e9;font-weight:600}
+.backlog-mode .backlog-product:hover{background:#f0f4eb}
+.backlog-product-dot{height:7px;width:7px;flex:none;border-radius:50%}
+.backlog-mode .backlog-table{border:1px solid var(--border);border-radius:5px;overflow:hidden}
+.backlog-mode .backlog-row{display:grid;grid-template-columns:83px minmax(0,1fr) 102px 27px;gap:10px;align-items:center;min-height:37px;padding:5px 10px;border-bottom:1px solid var(--border)}
+.backlog-mode #backlogRows .backlog-row:last-child{border-bottom:0}
+.backlog-mode .backlog-row:hover{background:#fcfdfb}
+.backlog-mode .backlog-table-head,.backlog-mode .backlog-table-head:hover{min-height:28px;background:#f7f9f5;color:#84917c;font-size:10px}
+.backlog-priority{font:inherit;width:76px;min-width:0;max-width:100%;border:1px solid #dfe5db;border-radius:4px;padding:3px 4px;background:#f7f9f4;color:#7b8773;font-size:11px;cursor:pointer}
+.backlog-priority[data-priority="M"]{color:#a54e3b;background:#fbefeb;border-color:#e7c8bd}
+.backlog-priority[data-priority="S"]{color:#936a20;background:#fbf5e8;border-color:#e5d5b2}
+.backlog-priority[data-priority="C"]{color:#4b73a0;background:#eef4fb;border-color:#c9d8e8}
+.backlog-priority[data-priority="W"]{color:#77806f;background:#f2f3f0;border-color:#dce0d7}
+.backlog-epic-name{border:0;background:none;color:#34432e;text-align:left;padding:4px 0;overflow-wrap:anywhere;font-size:12px;font-weight:500;cursor:pointer}
+.backlog-epic-name:hover{color:#517048}
+.backlog-mode .backlog-info{margin-left:0;justify-self:end}
+.backlog-mode .backlog-empty{text-align:center;color:#8a9882;font-size:11px;margin:22px 0}
+.backlog-effort{display:flex;align-items:center;gap:2px;min-width:0}
+.backlog-effort-dot{display:grid;place-items:center;width:17px;height:22px;border:0;background:none;padding:0;border-radius:3px;cursor:pointer;flex:none}
+.backlog-effort-dot span{display:block;width:6px;height:6px;border:1px solid #c4cfc0;border-radius:50%;background:transparent}
+.backlog-effort-dot.is-filled span{background:#65835b;border-color:#65835b}
+.backlog-effort-dot:hover,.backlog-effort-dot:focus-visible{background:#eef4e7}
+.backlog-effort-dot:hover span{border-color:#65835b}
+.backlog-info-meta>label{display:flex;min-width:0;flex-direction:column;gap:4px}
+.backlog-info-meta>label span{font-size:10px;color:#78816f}
+.backlog-info-meta select[data-detail-product]{max-width:min(250px,65vw);border:1px solid #dce3d6;border-radius:4px;background:#fff;color:#34432e;padding:4px 6px;font-size:11px}
+.backlog-info-meta button.backlog-effort-dot{margin-left:0}
+.backlog-remove-epic{margin-left:auto;border:0;background:none;color:#a44839;font-size:11px;cursor:pointer;padding:3px 5px;border-radius:3px}
+.backlog-remove-epic:hover{background:#fbece7}
+#backlogEpicError{color:#a44839;font-size:11px;margin:10px 0 0}
+@media(max-width:650px){
+  .backlog-mode .backlog-sheet{padding:8px}
+  .backlog-mode .backlog-toolbar{gap:8px}
+  .backlog-mode .backlog-row{grid-template-columns:70px minmax(0,1fr) 80px 21px;gap:6px;padding:5px 6px}
+  .backlog-priority{width:67px;font-size:10px}
+  .backlog-mode .backlog-effort{gap:0}
+  .backlog-mode .backlog-effort-dot{width:16px}
+}
