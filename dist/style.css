@@ -477,5 +477,6 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 .sprint-mode .task-row.is-last-child-task .task-info::before{bottom:50%}
 .sprint-mode .task-row.is-child-task .task-bar{background:color-mix(in srgb,var(--product-color) 12%,white)}
 .sprint-mode .task-row:not(.is-child-task) .task-name{font-weight:600}
+.sprint-mode .task-row.is-child-task .task-name{font-weight:400}
 
 .story-workload-note{font-size:11px;color:#73846d;margin:0 0 10px}
