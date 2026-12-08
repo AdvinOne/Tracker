@@ -387,7 +387,7 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 .sprint-mode .timeline::before{background-size:calc(100% / 10) 100%}
 .sprint-mode .sprint-cell b{font-size:11px}
 .sprint-mode .epic-summary{height:22px;min-height:22px;background:color-mix(in srgb,var(--product-color) 2%,white);border-top:0}
-.sprint-mode .epic-summary .product-summary-label{padding-left:26px;gap:6px;background:color-mix(in srgb,var(--product-color) 3%,white);font-weight:500}
+.sprint-mode .epic-summary .product-summary-label{padding-left:8px;gap:5px;background:color-mix(in srgb,var(--product-color) 3%,white);font-weight:500}
 .sprint-mode .epic-label{font-size:8px;font-weight:400;letter-spacing:.25px;color:#899580;flex:none}
 .sprint-mode .epic-summary .product-summary-bar{height:9px;line-height:8px;background:color-mix(in srgb,var(--product-color) 24%,white);border-color:color-mix(in srgb,var(--product-color) 40%,white);font-size:8px}
 .sprint-mode .task-info{padding-left:29px}
@@ -455,3 +455,9 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 /* The week separator is confined to the date header; rows use uniform day gridlines. */
 .sprint-mode .months>.week-break,.sprint-mode .sprints>.week-break{border-left:4px solid #dce5d6}
 .sprint-mode .task-row.is-weekend-only .task-bar{border-style:dashed;opacity:.72}
+
+/* Per-epic disclosure; only the stories are hidden, not the epic envelope. */
+.sprint-mode .epic-toggle{width:18px;height:18px;flex:0 0 18px;display:grid;place-items:center;padding:0;border:0;border-radius:4px;background:transparent;color:#6e7f65;cursor:pointer}
+.sprint-mode .epic-toggle:hover,.sprint-mode .epic-toggle:focus-visible{background:#dfe8d7;color:#344d29}
+.sprint-mode .epic-toggle span{display:block;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-1px) rotate(45deg)}
+.sprint-mode .epic-toggle[aria-expanded="false"] span{transform:translateX(-1px) rotate(-45deg)}

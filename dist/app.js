@@ -54,6 +54,10 @@ let productColors=new Map(),productDetails=new Map(),epicDetails=new Map(),hidde
 let productFilterSignature='';
 let hiddenPriorities=new Set(),priorityPicker=null;
 let sharedRouteHandled=null;
+// Collapse is a personal view preference, scoped to each sprint and stable epic key.
+const collapsedEpicsKey='rhythm-sprint-collapsed-epics-v1';
+const collapsedEpics=new Set();
+if(isSprint)try{const stored=JSON.parse(localStorage.getItem(collapsedEpicsKey));if(Array.isArray(stored))for(const id of stored)if(typeof id==='string')collapsedEpics.add(id);}catch{}
 try{
   const saved=JSON.parse(localStorage.getItem(key));
   if(saved&&Array.isArray(saved.tasks)){
@@ -115,6 +119,15 @@ function productColor(name){
   return productColors.get(name);
 }
 function visibleTask(t){return !hiddenProducts.has(productKey(t))&&!hiddenPriorities.has(TrackerSyncCore.priorityKey(t))}
+function epicCollapseKey(key){return JSON.stringify([sprintStart,key]);}
+function epicCollapsed(key){return isSprint&&collapsedEpics.has(epicCollapseKey(key));}
+function setEpicCollapsed(key,collapsed){
+  if(!isSprint)return;
+  const id=epicCollapseKey(key);
+  if(collapsed)collapsedEpics.add(id);else collapsedEpics.delete(id);
+  try{localStorage.setItem(collapsedEpicsKey,JSON.stringify([...collapsedEpics]))}catch{}
+}
+function displayedTask(t){return visibleTask(t)&&(!isSprint||!epicCollapsed(epicKey(productKey(t),t.epic.trim())));}
 function renderProductFilters(){
   const names=[...new Set(tasks.map(productKey))];
   const signature=JSON.stringify(names.map(name=>[name,hiddenProducts.has(name),productLabel(name)]));
@@ -137,7 +150,7 @@ $('priorityFilters').addEventListener('click',e=>{
   priorityPicker?.close();ensureVisibleSelection();$('personPicker').hidden=true;renderAllocations();persist();
 });
 function ensureVisibleSelection(){
-  if(!tasks.some(t=>t.id===activeTaskId&&visibleTask(t)))activeTaskId=tasks.find(visibleTask)?.id??null;
+  if(!tasks.some(t=>t.id===activeTaskId&&displayedTask(t)))activeTaskId=tasks.find(displayedTask)?.id??null;
 }
 $('productFilters').addEventListener('click',e=>{
   const button=e.target.closest('[data-product-toggle]');if(!button)return;
@@ -259,12 +272,18 @@ function renderSprintSummaries(){
     if(!row){
       row=document.createElement('div');row.className='product-summary'+(isEpic?' epic-summary':'');
       if(isEpic)row.dataset.epicSummary=key;else row.dataset.productSummary=key;
-      row.innerHTML='<div class="product-summary-label">'+(isEpic?'<span class="epic-label">ЭПИК</span>':'')+'<span class="product-summary-name"></span>'+'<button type="button" class="product-info-button">ⓘ</button>'+'</div><div class="track"><div class="grid"></div><div class="product-summary-bar" role="img"><span></span></div></div>';
+      row.innerHTML='<div class="product-summary-label">'+(isEpic?'<button type="button" class="epic-toggle" data-epic-toggle aria-expanded="true"><span aria-hidden="true"></span></button><span class="epic-label">ЭПИК</span>':'')+'<span class="product-summary-name"></span>'+'<button type="button" class="product-info-button">ⓘ</button>'+'</div><div class="track"><div class="grid"></div><div class="product-summary-bar" role="img"><span></span></div></div>';
     }
     map.delete(key);
     if(first&&first.previousElementSibling!==row)container.insertBefore(row,first);
     row.style.setProperty('--product-color',productColor(product));
     row.querySelector('.product-summary-name').textContent=label;row.querySelector('.product-summary-label').title=label;
+    if(isEpic){
+      const toggle=row.querySelector('[data-epic-toggle]'),expanded=!epicCollapsed(key);
+      toggle.dataset.epicToggle=key;toggle.setAttribute('aria-expanded',String(expanded));
+      toggle.setAttribute('aria-label',(expanded?'Свернуть эпик: ':'Развернуть эпик: ')+label);
+      toggle.title=expanded?'Свернуть стори':'Развернуть стори';
+    }
     const info=row.querySelector('.product-info-button');
     if(info){
       if(isEpic)info.dataset.epicInfo=key;else info.dataset.productInfo=product;
@@ -298,16 +317,17 @@ function renderDerived(){
   renderProductSummaries();
   const sprintLoads=calculateSprintLoads(tasks,team);
   renderProductFilters();renderPriorityFilters();renderSummary(sprintLoads);if(!isSprint)renderSprintIndicators(sprintLoads);
-  const visibleIds=new Set(tasks.filter(visibleTask).map(t=>t.id));
+  const visibleIds=new Set(tasks.filter(displayedTask).map(t=>t.id));
+  if(isSprint&&selectionAnchor&&!visibleIds.has(selectionAnchor))selectionAnchor=null;
   selectedTaskIds=new Set([...selectedTaskIds].filter(id=>visibleIds.has(id)));
   $('clearTaskSelection').hidden=selectedTaskIds.size<2;
   $('clearTaskSelection').textContent=`Выбрано: ${selectedTaskIds.size} ×`;
   $('emptyTasks').hidden=tasks.length>0;
-  $('noMatchingTasks').hidden=!tasks.length||visibleIds.size>0;
+  $('noMatchingTasks').hidden=!tasks.length||tasks.some(visibleTask);
 
   for(const row of $('taskRows').children){
     const t=tasks.find(t=>t.id===row.dataset.taskId);if(!t)continue;
-    row.hidden=!visibleTask(t);row.style.setProperty('--product-color',productColor(productKey(t)));
+    row.hidden=!displayedTask(t);row.style.setProperty('--product-color',productColor(productKey(t)));
     row.classList.toggle('is-active',t.id===activeTaskId);
     row.classList.toggle('is-multiselected',selectedTaskIds.size>1&&selectedTaskIds.has(t.id));
     const unassigned=t.assignments.length===0;
@@ -352,7 +372,7 @@ function selectTask(id){if(activeTaskId===id)return;activeTaskId=id;$('personPic
 function selectForMove(id,event){
   if(event.shiftKey){
     const anchor=selectionAnchor||activeTaskId||id;
-    selectedTaskIds=new Set([...selectedTaskIds,...TrackerSyncCore.taskRange(tasks.filter(visibleTask),anchor,id)]);
+    selectedTaskIds=new Set([...selectedTaskIds,...TrackerSyncCore.taskRange(tasks.filter(displayedTask),anchor,id)]);
     selectionAnchor=anchor;
   }else if(event.ctrlKey||event.metaKey){
     if(selectedTaskIds.has(id))selectedTaskIds.delete(id);else selectedTaskIds.add(id);
@@ -812,6 +832,13 @@ const productInfo=new ProductInfo({
   }
 });
 $('taskRows').addEventListener('click',e=>{
+  const toggle=e.target.closest('[data-epic-toggle]');
+  if(isSprint&&toggle){
+    const key=toggle.dataset.epicToggle;
+    setEpicCollapsed(key,!epicCollapsed(key));
+    priorityPicker?.close();ensureVisibleSelection();renderDerived();persist(false);
+    return;
+  }
   const button=e.target.closest('[data-product-info]');
   if(button)openProductInfo(button.dataset.productInfo,button);
   const epicButton=e.target.closest('[data-epic-info]');if(isSprint&&epicButton)openEpicInfo(epicButton.dataset.epicInfo,epicButton);
@@ -825,7 +852,7 @@ function renderPriorityFilters(){
 }
 
 priorityPicker=new TaskPriorityPicker({
-  read:id=>tasks.find(t=>t.id===id),visible:visibleTask,end:()=>cloud?.endAction(),
+  read:id=>tasks.find(t=>t.id===id),visible:displayedTask,end:()=>cloud?.endAction(),
   write:(id,value)=>{const task=tasks.find(t=>t.id===id);if(!task||TrackerSyncCore.priorityKey(task)===value)return;task.priority=value;ensureVisibleSelection();renderAllocations();persist();}
 });
 $('taskRows').addEventListener('click',e=>{
@@ -963,6 +990,7 @@ if(isSprint){
       task={id:crypto.randomUUID(),year,sprintStart,position:Math.max(0,...tasks.map(t=>t.position||0))+1024,name,product,epic,start:selected,end:selected,assignments:[]};
       tasks.push(task);activeTaskId=task.id;hiddenPriorities.delete('');
     }
+    setEpicCollapsed(epicKey(product,epic),false);
     hiddenProducts.delete(product);ensureVisibleSelection();
     closeStoryEditor();renderRows();renderAllocations();persist();cloud?.endAction();
     if(productInfo.kind==='task'&&productInfo.product===task.id&&productInfo.dialog.open){productInfo.dialog.querySelector('h2').textContent=name;renderStoryInfo(task);productInfo.refresh();}
@@ -992,7 +1020,14 @@ function openSharedDetails(){
   const [kind,id]=entries[0];
   if(kind==='task'){
     const task=allTasks().find(t=>t.id===id);
-    if(task){if(isSprint&&task.sprintStart!==sprintStart)switchSprintPeriod(task.sprintStart);openTaskInfo(task,null);return;}
+    if(task){
+      if(isSprint){
+        if(task.sprintStart!==sprintStart)switchSprintPeriod(task.sprintStart);
+        const key=epicKey(productKey(task),task.epic.trim());
+        if(epicCollapsed(key)){setEpicCollapsed(key,false);renderDerived();}
+      }
+      openTaskInfo(task,null);return;
+    }
   }else if(kind==='epic'){
     const pair=parseEpicKey(id);if(pair&&(epicDetails.has(id)||catalogEpics(pair[0]).includes(pair[1]))){openEpicInfo(id,null);return;}
   }else if(allTasks().some(t=>productKey(t)===id)||productDetails.has(id)||productColors.has(id)){

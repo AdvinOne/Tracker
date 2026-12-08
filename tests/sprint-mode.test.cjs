@@ -4,13 +4,13 @@ const seasonKey='rhythm-plan-2027-v2',sprintKey='rhythm-sprint-plan-v1',start='2
 const seasonPlan={tasks:[{id:'season',name:'Season task',product:'Same product',start:0,end:23,position:0,assignments:[{id:'sa',pct:80}]}],trash:[],activeTaskId:'season',productColors:{'Same product':'#ff0000'}};
 const story=(id,epic,a,b,date=start,product='Same product')=>({id,name:'Story '+id,product,epic,sprintStart:date,start:a,end:b,position:Number(id.replace(/\D/g,''))*1024,assignments:[{id:'sa',pct:60}],priority:'M'});
 const sprintPlan={tasks:[story('s1','Epic A',0,3),story('s2','Epic B',1,2),story('s3','Epic A',2,7),story('s4','Epic A',0,0,'2026-12-21'),story('s5','Other epic',1,4,start,'Other product')],trash:[],activeTaskId:'s1',productColors:{'Same product':'#739653','Other product':'#638bb8'}};
-function setup({mode='sprint',data=sprintPlan,cloud=false,hash=''}={}){
+function setup({mode='sprint',data=sprintPlan,cloud=false,hash='',collapsed=[]}={}){
   const dom=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{url:'https://advinone.github.io/Tracker/'+(mode==='sprint'?'?mode=sprint':'')+hash,runScripts:'outside-only'}),w=dom.window,d=w.document;
   w.TRACKER_CLOUD={boardId:'test'};w.ResizeObserver=class{observe(){}};w.TextEncoder=TextEncoder;w.structuredClone=structuredClone;d.queryCommandState=()=>false;
   w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
   w.HTMLDialogElement.prototype.close=function(){if(this.open){this.open=false;this.dispatchEvent(new w.Event('close'))}};
   w.HTMLElement.prototype.scrollIntoView=function(){};
-  const local=w.localStorage;local.setItem(seasonKey,JSON.stringify(seasonPlan));local.setItem('rhythm-sprint-date-v1',start);if(data)local.setItem(sprintKey,JSON.stringify(data));
+  const local=w.localStorage;local.setItem(seasonKey,JSON.stringify(seasonPlan));local.setItem('rhythm-sprint-date-v1',start);if(data)local.setItem(sprintKey,JSON.stringify(data));local.setItem('rhythm-sprint-collapsed-epics-v1',JSON.stringify(collapsed));
   d.querySelector('main').hidden=false;
   if(cloud){
     w.trackerAuthReady=Promise.resolve();
@@ -271,4 +271,45 @@ test('Concurrent stories add their weighted load and overload is based on the en
     assert.equal(card('sa').classList.contains('over'),true);
     assert.equal(t.q('#average').textContent,'17%');
   }finally{t.dom.window.close();}
+});
+test('Sprint epic disclosure keeps summary bars, workload and data while hiding only its own stories',async()=>{
+  const t=setup({cloud:true});try{
+    await Promise.resolve();
+    const toggle=epic=>t.qa('[data-epic-toggle]').find(b=>b.dataset.epicToggle===JSON.stringify(['Same product',epic]));
+    const before=t.saved(),captures=t.w.shared.captures.length,bar=toggle('Epic A').closest('.epic-summary').querySelector('.product-summary-bar'),width=bar.style.width;
+    toggle('Epic A').click();
+    assert.equal(toggle('Epic A').getAttribute('aria-expanded'),'false');
+    assert.equal(t.q('[data-task-id="s1"]').hidden,true);
+    assert.equal(t.q('[data-task-id="s3"]').hidden,true);
+    assert.equal(t.q('[data-task-id="s2"]').hidden,false);
+    assert.equal(t.q('[data-task-id="s5"]').hidden,false);
+    assert.equal(t.qa('.epic-summary').length,3);assert.equal(bar.style.width,width);
+    assert.equal(t.q('[data-member="sa"] .load-value').textContent,'84%');
+    assert.equal(t.w.shared.captures.length,captures);
+    assert.deepEqual(t.saved().tasks,before.tasks);
+    for(const button of t.qa('[data-epic-toggle]'))if(button.getAttribute('aria-expanded')==='true')button.click();
+    assert.equal(t.qa('.task-row:not([hidden])').length,0);assert.equal(t.q('#noMatchingTasks').hidden,true);
+    assert.equal(t.qa('.epic-summary').length,3);
+    assert.equal(t.w.shared.captures.length,captures);
+    toggle('Epic A').closest('.epic-summary').querySelector('[data-epic-info]').click();
+    assert.equal(t.q('#productInfoTitle').textContent,'Epic A');t.q('.product-info-close').click();
+    toggle('Epic A').click();
+    assert.equal(t.q('[data-task-id="s1"]').hidden,false);assert.equal(t.q('[data-task-id="s3"]').hidden,false);
+    assert.equal(t.q('[data-task-id="s2"]').hidden,true);
+  }finally{t.dom.window.close();}
+});
+test('Collapsed epics are personal, persist on refresh, are independent across sprints and expand when opening a story link or creating a story',()=>{
+  const key=JSON.stringify(['Same product','Epic A']),collapsed=[JSON.stringify([start,key])];
+  const t=setup({collapsed}),season=setup({mode:'season',collapsed}),linked=setup({collapsed,hash:'#task=s1'});
+  try{
+    assert.equal(t.q('[data-task-id="s1"]').hidden,true);assert.equal(t.qa('[data-epic-toggle]').find(b=>b.dataset.epicToggle===key).getAttribute('aria-expanded'),'false');
+    assert.equal(season.qa('[data-epic-toggle]').length,0);assert.equal(season.q('[data-task-id="season"]').hidden,false);
+    t.q('#next').click();assert.equal(t.q('[data-task-id="s4"]').hidden,false);
+    t.q('#prev').click();assert.equal(t.q('[data-task-id="s1"]').hidden,true);
+    t.q('#addTask').click();t.change(t.q('#storyProduct'),'existing:Same product');t.change(t.q('#storyEpic'),'existing:Epic A');t.q('#storyName').value='New story in collapsed epic';t.submit();
+    const created=t.saved().tasks.find(x=>x.name==='New story in collapsed epic');
+    assert.ok(created);assert.equal(t.q('[data-task-id="'+created.id+'"]').hidden,false);assert.equal(t.q('[data-task-id="s1"]').hidden,false);
+    assert.deepEqual(JSON.parse(t.local.getItem('rhythm-sprint-collapsed-epics-v1')),[]);
+    assert.equal(linked.q('.product-info-dialog').open,true);assert.equal(linked.q('#productInfoTitle').textContent,'Story s1');assert.equal(linked.q('[data-task-id="s1"]').hidden,false);
+  }finally{t.dom.window.close();season.dom.window.close();linked.dom.window.close();}
 });
