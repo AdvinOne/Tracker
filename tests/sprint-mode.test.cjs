@@ -482,3 +482,23 @@ test('New season tasks immediately appear even when the no-priority filter was d
     assert.equal(JSON.parse(t.local.getItem(seasonKey)).tasks.length,2);
   }finally{t.dom.window.close();}
 });
+
+test('New sprint stories and tasks reveal only the relevant disabled filters and collapsed epic',()=>{
+  const t=setup();try{
+    const q=t.q,qa=t.qa;
+    q('[data-priority-filter=""]').click();q('[data-priority-filter="C"]').click();
+    q('[data-product-toggle="Same product"]').click();
+    q('#addTask').click();q('#addStoryOption').click();t.change(q('#storyProduct'),'existing:Same product');t.change(q('#storyEpic'),'existing:Epic A');
+    q('#storyName').value='Visible new story';t.submit();
+    const story=t.saved().tasks.find(x=>x.name==='Visible new story');assert.ok(story);
+    assert.equal(q('[data-task-id="'+story.id+'"]').hidden,false);
+    assert.equal(q('[data-priority-filter=""]').getAttribute('aria-pressed'),'true');assert.equal(q('[data-priority-filter="C"]').getAttribute('aria-pressed'),'false');
+    assert.equal(q('[data-product-toggle="Same product"]').getAttribute('aria-pressed'),'true');
+    q('[data-priority-filter=""]').click();qa('[data-epic-toggle]').find(b=>b.dataset.epicToggle===JSON.stringify(['Same product','Epic A'])).click();
+    q('#addTask').click();q('#addTaskOption').click();q('#parentStory').value=story.id;q('#sprintTaskName').value='Visible new task';
+    q('#sprintTaskForm').dispatchEvent(new t.w.Event('submit',{bubbles:true,cancelable:true}));
+    const task=t.saved().tasks.find(x=>x.name==='Visible new task');assert.ok(task);
+    assert.equal(q('[data-task-id="'+task.id+'"]').hidden,false);assert.equal(q('[data-task-id="'+story.id+'"]').hidden,false);
+    assert.equal(q('[data-priority-filter=""]').getAttribute('aria-pressed'),'true');assert.equal(q('[data-priority-filter="C"]').getAttribute('aria-pressed'),'false');
+  }finally{t.dom.window.close();}
+});

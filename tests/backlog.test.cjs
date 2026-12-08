@@ -92,3 +92,15 @@ test('Selected backlog product settings rename it, reject duplicates, and soft-d
     assert.ok(settings());assert.equal(t.w.localStorage.getItem('rhythm-backlog-product-v1'),id(1));
   }finally{t.dom.window.close();}
 });
+
+test('Creating a backlog epic reveals its selected priority even if that filter was disabled',async()=>{
+  const t=setup();try{
+    await Promise.resolve();const {q}=t;
+    q('[data-backlog-filter="M"]').click();q('[data-backlog-filter="C"]').click();
+    q('#addBacklogEpic').click();q('#backlogEpicName').value='Visible new epic';q('#backlogEpicPriority').value='M';t.submit();
+    assert.ok(t.rows().includes('Visible new epic'));
+    assert.equal(q('[data-backlog-filter="M"]').getAttribute('aria-pressed'),'true');
+    assert.equal(q('[data-backlog-filter="C"]').getAttribute('aria-pressed'),'false');
+    q('.product-info-close').click();
+  }finally{t.dom.window.close();}
+});
