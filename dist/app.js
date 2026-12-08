@@ -331,6 +331,8 @@ function renderDerived(){
   const sprintLoads=calculateSprintLoads(tasks,team);
   renderProductFilters();renderPriorityFilters();renderSummary(sprintLoads);if(!isSprint)renderSprintIndicators(sprintLoads);
   const visibleIds=new Set(tasks.filter(displayedTask).map(t=>t.id));
+  const lastVisibleChildren=new Map();
+  if(isSprint)for(const task of tasks)if(isChildTask(task)&&visibleIds.has(task.id))lastVisibleChildren.set(task.parentStoryId,task.id);
   if(isSprint&&selectionAnchor&&!visibleIds.has(selectionAnchor))selectionAnchor=null;
   selectedTaskIds=new Set([...selectedTaskIds].filter(id=>visibleIds.has(id)));
   $('clearTaskSelection').hidden=selectedTaskIds.size<2;
@@ -344,6 +346,7 @@ function renderDerived(){
     row.hidden=!displayedTask(t);row.style.setProperty('--product-color',productColor(productKey(t)));
     row.classList.toggle('is-active',t.id===activeTaskId);
     row.classList.toggle('is-child-task',isChildTask(t));
+    row.classList.toggle('is-last-child-task',isChildTask(t)&&lastVisibleChildren.get(t.parentStoryId)===t.id);
     row.classList.toggle('has-child-tasks',childTasks(t).length>0);
     row.classList.toggle('is-multiselected',selectedTaskIds.size>1&&selectedTaskIds.has(t.id));
     const unassigned=t.assignments.length===0;

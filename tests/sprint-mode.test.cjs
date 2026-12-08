@@ -378,3 +378,18 @@ test('Single-assignee sync applies reassignment as an atomic value even if colla
   assert.equal(created.patches[0].path[0],'parentStoryId');
   assert.deepEqual(core.undoChanges(before,withAssignee('ak',60))[0].patches,[{path:['assignments'],value:{my:50}}]);
 });
+
+test('Story task hierarchy ends the branch at the final visible child and respects priority filtering and collapse',()=>{
+  const parent=story('s1','Epic A',0,4),child=(id,priority)=>({...story(id,'Epic A',0,0),parentStoryId:'s1',priority});
+  const t=setup({data:{...sprintPlan,tasks:[parent,child('c1','M'),child('c2','S'),story('s2','Epic A',0,1)]}});
+  try{
+    const q=t.q;
+    assert.equal(q('[data-task-id="c1"]').classList.contains('is-last-child-task'),false);
+    assert.equal(q('[data-task-id="c2"]').classList.contains('is-last-child-task'),true);
+    assert.equal(q('[data-task-id="s2"]').classList.contains('is-last-child-task'),false);
+    q('[data-priority-filter="S"]').click();
+    assert.equal(q('[data-task-id="c2"]').hidden,true);assert.equal(q('[data-task-id="c1"]').classList.contains('is-last-child-task'),true);
+    q('[data-epic-toggle]').click();assert.equal(q('[data-task-id="c1"]').hidden,true);
+    q('[data-epic-toggle]').click();q('[data-priority-filter="S"]').click();assert.equal(q('[data-task-id="c2"]').classList.contains('is-last-child-task'),true);
+  }finally{t.dom.window.close();}
+});
