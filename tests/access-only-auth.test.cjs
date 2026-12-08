@@ -11,10 +11,10 @@ for(const [code,name] of [['it','Идар Табухов'],['ans','Анна Со
  assert.equal(signedIn.email,code+'@tracker.internal');assert.equal(d.querySelector('main').hidden,false);assert.equal(d.getElementById('signedInName').textContent,name);assert.deepEqual(filters,[['user_id','idar-test'],['board_id','test-board']]);
  }finally{dom.window.close();}
 });
-test('Access-only editor is absent from the 12-person workload and assignment picker',()=>{
+test('Access-only editor is absent from the 13-person workload and assignment picker',()=>{
  const dom=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{url:'http://localhost',runScripts:'outside-only'}),w=dom.window;try{
  w.TRACKER_CLOUD={boardId:'test'};w.ResizeObserver=class{observe(){}};w.TextEncoder=TextEncoder;w.structuredClone=structuredClone;
  for(const file of ['sync-core.js','product-info.js','priorities.js','app.js'])w.eval(fs.readFileSync('dist/'+file,'utf8'));
- const d=w.document;assert.equal(d.getElementById('teamCount').textContent,'12 человек');assert.ok(!d.getElementById('people').textContent.includes('Табухов'));d.getElementById('addPerson').click();assert.ok(!d.getElementById('personOptions').textContent.includes('Табухов'));for(const name of ['Соколова','Ломакин']){assert.ok(!d.getElementById('people').textContent.includes(name));assert.ok(!d.getElementById('personOptions').textContent.includes(name));}
+ const d=w.document;assert.equal(d.getElementById('teamCount').textContent,'13 человек');assert.ok(!d.getElementById('people').textContent.includes('Табухов'));d.getElementById('addPerson').click();assert.ok(!d.getElementById('personOptions').textContent.includes('Табухов'));for(const name of ['Соколова','Ломакин']){assert.ok(!d.getElementById('people').textContent.includes(name));assert.ok(!d.getElementById('personOptions').textContent.includes(name));}
  }finally{dom.window.close();}
 });

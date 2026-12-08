@@ -56,7 +56,7 @@ test('Empty sprint starts empty and supports creating first product, epic and st
 });
 test('Sprint workload is weighted by story working days, includes filtered stories, and preserves load on moves',()=>{
   const t=setup(),season=setup({mode:'season'});try{
-    assert.equal(t.q('#teamCount').textContent,season.q('#teamCount').textContent);assert.equal(t.qa('[data-member]').length,12);
+    assert.equal(t.q('#teamCount').textContent,season.q('#teamCount').textContent);assert.equal(t.qa('[data-member]').length,13);
     assert.equal(t.q('[data-member="sa"] .load-value').textContent,'84%');
     assert.equal(t.q('#summarySprint').hidden,true);assert.equal(t.q('#summaryPeriod').textContent,'За спринт: 7 дек – 20 дек');
     assert.equal(t.qa('#sprints .sprint-load').length,0);
@@ -147,7 +147,7 @@ test('Story leader is a single responsible participant, appears by first name in
     t.q('[data-task-id="s1"] [data-task-info]').click();
     assert.equal(t.q('.product-info-dialog .detail-panel').hidden,false);
     assert.equal(t.q('#leaderControl').hidden,false);
-    assert.equal(t.qa('#taskLeader option').length,13);
+    assert.equal(t.qa('#taskLeader option').length,14);
     assert.equal(t.q('#taskLeader').value,'');
     t.change(t.q('#taskLeader'),'sa');
     let task=t.saved().tasks.find(x=>x.id==='s1');
@@ -269,7 +269,7 @@ test('Concurrent stories add their weighted load and overload is based on the en
     assert.equal(card('my').classList.contains('over'),false);
     assert.equal(card('sa').querySelector('.load-value').textContent,'105%');
     assert.equal(card('sa').classList.contains('over'),true);
-    assert.equal(t.q('#average').textContent,'17%');
+    assert.equal(t.q('#average').textContent,'16%');
   }finally{t.dom.window.close();}
 });
 test('Sprint epic disclosure keeps summary bars, workload and data while hiding only its own stories',async()=>{
@@ -429,4 +429,19 @@ test('Story focus ends automatically when the focused story is removed remotely'
     t.w.shared.change({...sprintPlan,tasks:sprintPlan.tasks.filter(t=>t.id!=='s1')});
     assert.equal(t.q('#storyFocusChip').hidden,true);assert.equal(t.q('[data-task-id="s2"]').hidden,false);
   }finally{t.dom.window.close();}
+});
+
+test('Roman Golov is an assignable BE member in both modes and in story and task controls',()=>{
+  const sprint=setup(),season=setup({mode:'season'});try{
+    for(const t of [sprint,season]){
+      const card=t.q('[data-member="rg"]');assert.equal(card.querySelector('b').textContent,'Роман');assert.equal(card.querySelector('small').textContent,'Голов');
+      assert.equal(card.closest('section').getAttribute('aria-label'),'Бэкенд');
+    }
+    season.q('#addPerson').click();assert.ok(season.q('#personOptions [data-add="rg"]'));season.q('#personOptions [data-add="rg"]').click();
+    assert.equal(season.q('[data-member="rg"] .load-value').textContent,'50%');
+    sprint.q('[data-task-id="s1"] [data-task-info]').click();assert.equal(sprint.q('#taskLeader option[value="rg"]').textContent,'Роман Голов');
+    sprint.change(sprint.q('#taskLeader'),'rg');assert.equal(sprint.saved().tasks.find(t=>t.id==='s1').leader,'rg');
+    sprint.q('.product-info-close').click();sprint.q('#addTask').click();sprint.q('#addTaskOption').click();
+    assert.equal(sprint.q('#sprintTaskAssignee option[value="rg"]').textContent,'Роман Голов');
+  }finally{sprint.dom.window.close();season.dom.window.close();}
 });
