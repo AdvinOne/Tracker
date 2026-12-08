@@ -15,17 +15,19 @@ begin
  perform public.tracker_sprint_mutate(board,'t:'||story_id,'task',gen_random_uuid(),'patch',fixture);
  perform public.tracker_sprint_mutate(board,'t:'||task_id,'task',gen_random_uuid(),'patch',
  jsonb_build_array(jsonb_build_object('path',jsonb_build_array('parentStoryId'),'value',story_id))||fixture||
- '[{"path":["assignments"],"value":{"my":50}}]'::jsonb);
+ '[{"path":["assignments"],"value":{}}]'::jsonb);
  select payload into doc from public.tracker_sprint_entities where board_id=board and id='t:'||task_id;
- if doc->>'parentStoryId'<>story_id or doc->'assignments' is distinct from '{"my":50}'::jsonb then raise exception 'TEST_FAILED: child save'; end if;
+ if doc->>'parentStoryId'<>story_id or doc->'assignments' is distinct from '{}'::jsonb then raise exception 'TEST_FAILED: unassigned child save'; end if;
+ perform public.tracker_sprint_mutate(board,'t:'||task_id,'task',gen_random_uuid(),'patch','[{"path":["assignments"],"value":{"my":50}}]');
+ select payload into doc from public.tracker_sprint_entities where board_id=board and id='t:'||task_id;
+ if doc->'assignments' is distinct from '{"my":50}'::jsonb then raise exception 'TEST_FAILED: child assignment'; end if;
  begin
    perform public.tracker_sprint_mutate(board,'t:'||task_id,'task',gen_random_uuid(),'patch','[{"path":["assignments"],"value":{"my":50,"sa":25}}]');
    raise exception 'TEST_FAILED: accepted multiple assignees';
- exception when raise_exception then if sqlerrm<>'A sprint task must have exactly one assignee' then raise; end if; end;
- begin
-   perform public.tracker_sprint_mutate(board,'t:'||task_id,'task',gen_random_uuid(),'patch','[{"path":["assignments"],"value":{}}]');
-   raise exception 'TEST_FAILED: accepted no assignee';
- exception when raise_exception then if sqlerrm<>'A sprint task must have exactly one assignee' then raise; end if; end;
+ exception when raise_exception then if sqlerrm<>'A sprint task may have at most one assignee' then raise; end if; end;
+ perform public.tracker_sprint_mutate(board,'t:'||task_id,'task',gen_random_uuid(),'patch','[{"path":["assignments"],"value":{}}]');
+ select payload into doc from public.tracker_sprint_entities where board_id=board and id='t:'||task_id;
+ if doc->'assignments' is distinct from '{}'::jsonb then raise exception 'TEST_FAILED: unassigned not saved'; end if;
  begin
    perform public.tracker_sprint_mutate(board,'t:'||task_id,'task',gen_random_uuid(),'patch',jsonb_build_array(jsonb_build_object('path',jsonb_build_array('parentStoryId'),'value',task_id)));
    raise exception 'TEST_FAILED: accepted cyclic parent';
@@ -41,5 +43,5 @@ begin
  perform public.tracker_sprint_mutate(board,'t:'||story_id,'task',gen_random_uuid(),'restore','[]');
  if exists(select 1 from public.tracker_entities where board_id=board and id in ('t:'||story_id,'t:'||task_id)) then raise exception 'TEST_FAILED: season changed'; end if;
 end $$;
-select 'PASS: child relationship, atomic single assignment, undo, restore, and season isolation' as verification;
+select 'PASS: child relationship, optional single assignment, undo, restore, and season isolation' as verification;
 rollback;

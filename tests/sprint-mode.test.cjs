@@ -314,16 +314,19 @@ test('Collapsed epics are personal, persist on refresh, are independent across s
   }finally{t.dom.window.close();season.dom.window.close();linked.dom.window.close();}
 });
 
-test('Plus menu creates a nested task with one required assignee, own dates, and weighted child-only workload',()=>{
+test('Plus menu creates a nested task with an optional single assignee, own dates, and weighted child-only workload',()=>{
   const t=setup();try{
     const q=t.q,qa=t.qa;
     assert.equal(q('#addTask').textContent,'＋');
     q('#addTask').click();assert.equal(q('#sprintAddMenu').hidden,false);
     q('#addTaskOption').click();assert.equal(q('#sprintTaskDialog').open,true);
-    assert.equal(q('#parentStory').value,'s1');q('#sprintTaskName').value='Implement result';
+    assert.equal(q('#parentStory').value,'s1');assert.equal(q('#sprintTaskAssignee').required,false);assert.equal(q('#sprintTaskPercent').disabled,true);q('#sprintTaskName').value='Implement result';
     const submit=()=>q('#sprintTaskForm').dispatchEvent(new t.w.Event('submit',{bubbles:true,cancelable:true}));
-    submit();assert.equal(q('#sprintTaskError').hidden,false);assert.equal(t.saved().tasks.length,5);
-    q('#sprintTaskAssignee').value='my';q('#sprintTaskPercent').value=50;submit();
+    submit();assert.equal(q('#sprintTaskDialog').open,false);
+    const unassigned=t.saved().tasks.find(x=>x.name==='Implement result');
+    assert.deepEqual(unassigned.assignments,[]);assert.equal(q('[data-member="my"] .load-value').textContent,'0%');
+    q('[data-task-id="'+unassigned.id+'"] [data-task-info]').click();assert.equal(q('#taskLeader').value,'');assert.equal(q('#taskLeader').options[0].disabled,false);
+    t.change(q('#taskLeader'),'my');q('.product-info-close').click();
     const task=t.saved().tasks.find(x=>x.name==='Implement result');
     assert.equal(task.parentStoryId,'s1');assert.equal(task.start,0);assert.deepEqual(task.assignments,[{id:'my',pct:50}]);
     const row=q('[data-task-id="'+task.id+'"]');assert.equal(row.previousElementSibling.dataset.taskId,'s1');
@@ -333,7 +336,9 @@ test('Plus menu creates a nested task with one required assignee, own dates, and
     row.querySelector('[data-task-info]').click();assert.equal(q('[data-parent-story-label]').textContent,'Story s1');
     assert.equal(q('#taskLeader').getAttribute('aria-label'),'Исполнитель');assert.equal(q('#addPerson').hidden,true);assert.equal(q('[data-person="my"] [data-remove]').hidden,true);
     t.change(q('#taskLeader'),'ak');assert.deepEqual(t.saved().tasks.find(x=>x.id===task.id).assignments,[{id:'ak',pct:50}]);
-    assert.equal(q('[data-member="ak"] .load-value').textContent,'5%');q('.product-info-close').click();
+    assert.equal(q('[data-member="ak"] .load-value').textContent,'5%');
+    t.change(q('#taskLeader'),'');assert.deepEqual(t.saved().tasks.find(x=>x.id===task.id).assignments,[]);assert.equal(q('[data-member="ak"] .load-value').textContent,'0%');
+    t.change(q('#taskLeader'),'ak');q('.product-info-close').click();
     row.querySelector('.task-bar').dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
     assert.equal(t.saved().tasks.find(x=>x.id===task.id).start,1);
     assert.equal(t.saved().tasks.find(x=>x.id==='s1').start,0);

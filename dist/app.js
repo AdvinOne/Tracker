@@ -376,7 +376,7 @@ function renderDerived(){
   $('selectedTaskName').textContent=assignedTask?.name||'Без названия';
   if(isSprint){
     const select=$('taskLeader'),single=isChildTask(assignedTask);
-    select.disabled=!assignedTask;select.options[0].disabled=single;
+    select.disabled=!assignedTask;
     select.setAttribute('aria-label',single?'Исполнитель':'Лидер');
     $('leaderControl').querySelector('label').textContent=single?'Исполнитель':'Лидер';
     if(document.activeElement!==select)select.value=single?assignedTask.assignments[0]?.id||'':assignedTask?.leader||'';
@@ -455,8 +455,8 @@ $('allocations').onclick=e=>{const btn=e.target.closest('[data-remove]');if(btn)
 function assignTaskLeader(id){
   const task=allocationTask();if(!isSprint||!task||(id&&!person(id)))return;
   if(isChildTask(task)){
-    if(!id||task.assignments[0]?.id===id)return;
-    cloud?.endAction();task.assignments=[{id,pct:task.assignments[0]?.pct??50}];renderAllocations();persist();cloud?.endAction();return;
+    if((task.assignments[0]?.id||'')===id)return;
+    cloud?.endAction();task.assignments=id?[{id,pct:task.assignments[0]?.pct??50}]:[];renderAllocations();persist();cloud?.endAction();return;
   }
   if((task.leader||'')===id)return;
   cloud?.endAction();
@@ -963,20 +963,21 @@ function openSprintTaskEditor(task=null){
   for(const story of stories){const option=document.createElement('option');option.value=story.id;option.textContent=productLabel(story.product)+' / '+epicLabel(story.product,story.epic)+' / '+story.name;list.append(option);}
   list.value=stories.some(t=>t.id===parent?.id)?parent.id:stories[0].id;
   $('sprintTaskName').value=task?.name||'';
-  $('sprintTaskAssignee').innerHTML='<option value="">Выберите исполнителя</option>'+team.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.first+' '+p.last)+'</option>').join('');
+  $('sprintTaskAssignee').innerHTML='<option value="">Не назначен</option>'+team.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.first+' '+p.last)+'</option>').join('');
   $('sprintTaskAssignee').value=task?.assignments[0]?.id||'';
-  $('sprintTaskPercent').value=task?.assignments[0]?.pct??50;$('sprintTaskError').hidden=true;
+  $('sprintTaskPercent').value=task?.assignments[0]?.pct??50;updateSprintTaskPercent();$('sprintTaskError').hidden=true;
   $('sprintTaskDialog').showModal();$('sprintTaskName').focus();
 }
+function updateSprintTaskPercent(){$('sprintTaskPercent').disabled=!$('sprintTaskAssignee').value;}
 function saveSprintTask(e){
   e.preventDefault();
   const parent=tasks.find(t=>t.id===$('parentStory').value&&!isChildTask(t)),name=$('sprintTaskName').value.trim(),id=$('sprintTaskAssignee').value,pct=Number($('sprintTaskPercent').value);
   const fail=message=>{$('sprintTaskError').textContent=message;$('sprintTaskError').hidden=false;};
-  if(!parent||!name||name.length>120||!person(id)||!Number.isFinite(pct)||pct<0||pct>100)return fail('Выберите сторю, укажите название, исполнителя и загрузку от 0 до 100%.');
+  if(!parent||!name||name.length>120||(id&&(!person(id)||!Number.isFinite(pct)||pct<0||pct>100)))return fail('Выберите сторю, укажите название и, если есть исполнитель, загрузку от 0 до 100%.');
   let task=editingSprintTaskId?tasks.find(t=>t.id===editingSprintTaskId&&isChildTask(t)):null;
   if(editingSprintTaskId&&!task)return fail('Задача больше недоступна.');
   cloud?.endAction();
-  const fields={name,parentStoryId:parent.id,product:parent.product,epic:parent.epic,sprintStart:parent.sprintStart,assignments:[{id,pct}]};
+  const fields={name,parentStoryId:parent.id,product:parent.product,epic:parent.epic,sprintStart:parent.sprintStart,assignments:id?[{id,pct}]:[]};
   if(task)Object.assign(task,fields);
   else{task={...fields,id:crypto.randomUUID(),year,position:Math.max(0,...tasks.map(t=>t.position||0))+1024,start:selected,end:selected};tasks.push(task);}
   activeTaskId=task.id;hiddenProducts.delete(productKey(parent));hiddenPriorities.delete(TrackerSyncCore.priorityKey(task));setEpicCollapsed(epicKey(productKey(parent),parent.epic.trim()),false);
@@ -1049,6 +1050,7 @@ if(isSprint){
   $('closeSprintTaskDialog').onclick=$('cancelSprintTaskDialog').onclick=closeSprintTaskEditor;
   $('sprintTaskDialog').addEventListener('close',()=>{editingSprintTaskId=null;});
   $('sprintTaskForm').onsubmit=saveSprintTask;
+  $('sprintTaskAssignee').onchange=updateSprintTaskPercent;
   window.addEventListener('tracker-auth-lost',closeSprintTaskEditor);
   const meta=document.createElement('div');meta.className='story-info-context';meta.hidden=true;
   meta.innerHTML='<div><span>Продукт</span><b data-story-product-label></b></div><div><span>Эпик</span><b data-story-epic-label></b></div><div data-parent-story-context hidden><span>Сторя</span><b data-parent-story-label></b></div><button class="sheet-button" type="button">Изменить</button>';
