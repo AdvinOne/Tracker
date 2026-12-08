@@ -482,7 +482,7 @@ document.addEventListener('keydown',e=>{
 function addTask(){
   if(isSprint){toggleSprintAddMenu();return;}
   const task={id:crypto.randomUUID(),year,position:Math.max(0,...tasks.map(t=>t.position||0))+1024,name:'Новая задача',product:currentTask()?.product||'',start:selected,end:selected,assignments:[]};
-  hiddenProducts.delete(productKey(task));tasks.push(task);activeTaskId=task.id;renderRows();renderAllocations();persist();
+  hiddenProducts.delete(productKey(task));hiddenPriorities.delete(TrackerSyncCore.priorityKey(task));tasks.push(task);activeTaskId=task.id;renderRows();renderAllocations();persist();
   const row=[...$('taskRows').children].find(r=>r.dataset.taskId===task.id);row.scrollIntoView({block:'nearest',inline:'nearest'});const input=row.querySelector('.task-name');input.focus();input.select();
 }
 function deleteTask(id){

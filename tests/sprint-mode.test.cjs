@@ -468,3 +468,17 @@ test('Old 7 December sprint selection, stories, child tasks and their collapsed 
     assert.equal(t.q('[data-member="my"] .load-value').textContent,'15%');
   }finally{t.dom.window.close();}
 });
+
+test('New season tasks immediately appear even when the no-priority filter was disabled',()=>{
+  const t=setup({mode:'season'});try{
+    const q=t.q,qa=t.qa;
+    q('[data-priority-filter=""]').click();q('[data-priority-filter="M"]').click();
+    assert.equal(q('[data-task-id="season"]').hidden,true);
+    q('#addTask').click();
+    const newRow=qa('.task-row').find(row=>row.dataset.taskId!=='season');
+    assert.ok(newRow);assert.equal(newRow.hidden,false);assert.equal(newRow.querySelector('.task-name').value,'Новая задача');
+    assert.equal(q('[data-priority-filter=""]').getAttribute('aria-pressed'),'true');
+    assert.equal(q('[data-priority-filter="M"]').getAttribute('aria-pressed'),'false');
+    assert.equal(JSON.parse(t.local.getItem(seasonKey)).tasks.length,2);
+  }finally{t.dom.window.close();}
+});
