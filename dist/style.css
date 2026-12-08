@@ -533,8 +533,8 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 .backlog-info-meta>label span{font-size:10px;color:#78816f}
 .backlog-info-meta select[data-detail-product]{max-width:min(250px,65vw);border:1px solid #dce3d6;border-radius:4px;background:#fff;color:#34432e;padding:4px 6px;font-size:11px}
 .backlog-info-meta button.backlog-effort-dot{margin-left:0}
-.backlog-remove-epic{margin-left:auto;border:0;background:none;color:#a44839;font-size:11px;cursor:pointer;padding:3px 5px;border-radius:3px}
-.backlog-remove-epic:hover{background:#fbece7}
+.backlog-remove-epic,.backlog-remove-product{margin-left:auto;border:0;background:none;color:#a44839;font-size:11px;cursor:pointer;padding:3px 5px;border-radius:3px}
+.backlog-remove-epic:hover,.backlog-remove-product:hover{background:#fbece7}
 #backlogEpicError{color:#a44839;font-size:11px;margin:10px 0 0}
 @media(max-width:650px){
   .backlog-mode .backlog-sheet{padding:8px}
@@ -544,3 +544,17 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
   .backlog-mode .backlog-effort{gap:0}
   .backlog-mode .backlog-effort-dot{width:16px}
 }
+
+/* Manage the selected backlog product without crowding the list of epics. */
+.backlog-product-wrap{display:inline-flex;align-items:center;border-radius:4px;min-width:0}
+.backlog-mode .backlog-product-wrap.is-active{border:1px solid #bdcfb1;background:#eff5e9}
+.backlog-mode .backlog-product-wrap.is-active .backlog-product{border-color:transparent;background:transparent}
+.backlog-product-settings{border:0;background:none;color:#75826e;font-size:14px;line-height:1;padding:3px 5px;cursor:pointer;border-radius:3px}
+.backlog-product-settings:hover,.backlog-product-settings:focus-visible{background:#dce8d3;color:#344d29}
+#backlogProductError{color:#a44839;font-size:11px;margin:10px 0 0}
+#backlogProductActions .backlog-remove-product{margin:0 auto 0 0}
+.backlog-product-delete-confirm{border:1px solid #ead2c8;border-radius:5px;background:#fcf5f1;padding:10px;margin-top:12px;color:#805448;font-size:12px}
+.backlog-product-delete-confirm p{margin:0 0 10px}
+.backlog-product-delete-confirm>div{display:flex;justify-content:flex-end;gap:8px}
+.backlog-danger-button{background:#fbece7;border-color:#e7c8bd;color:#a44839}
+.backlog-danger-button:hover{background:#f5d8cf}

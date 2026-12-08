@@ -2,7 +2,7 @@
   const core=root.TrackerBacklogCore,$=id=>document.getElementById(id),main=document.querySelector('main');
   const productKey='rhythm-backlog-product-v1',priorityKey='rhythm-backlog-priorities-v1';
   const palette=['#739653','#638bb8','#a578b4','#c79846','#57a49a','#c57e80','#8d8fab'];
-  let plan={products:[],epics:[]},activeProduct=null,hiddenPriorities=new Set(),cloud=null,ready=!root.SharedTracker,detailId=null,draftEffort=0,routeHandled=null;
+  let plan={products:[],epics:[]},activeProduct=null,hiddenPriorities=new Set(),cloud=null,ready=!root.SharedTracker,detailId=null,draftEffort=0,routeHandled=null,editingProductId=null,recentDeletedProductId=null;
   try{
     activeProduct=localStorage.getItem(productKey);
     const saved=JSON.parse(localStorage.getItem(priorityKey));
@@ -22,7 +22,7 @@
   function ensureProduct(){const products=liveProducts();if(!products.some(p=>p.id===activeProduct))activeProduct=products[0]?.id??null;}
   function render(){
     ensureProduct();
-    $('backlogProducts').innerHTML=liveProducts().map(p=>'<button type="button" class="backlog-product" data-backlog-product="'+esc(p.id)+'" aria-pressed="'+(p.id===activeProduct)+'"><span class="backlog-product-dot" style="background:'+esc(p.color)+'" aria-hidden="true"></span>'+esc(p.name)+'</button>').join('');
+    $('backlogProducts').innerHTML=liveProducts().map(p=>'<div class="backlog-product-wrap'+(p.id===activeProduct?' is-active':'')+'"><button type="button" class="backlog-product" data-backlog-product="'+esc(p.id)+'" aria-pressed="'+(p.id===activeProduct)+'"><span class="backlog-product-dot" style="background:'+esc(p.color)+'" aria-hidden="true"></span>'+esc(p.name)+'</button>'+(p.id===activeProduct?'<button type="button" class="backlog-product-settings" data-backlog-product-info="'+esc(p.id)+'" aria-label="Управление продуктом: '+esc(p.name)+'" title="Редактировать или удалить продукт">ⓘ</button>':'')+'</div>').join('');
     $('backlogPriorities').innerHTML=core.priorities.map(([value,label])=>'<button type="button" class="priority-filter" data-backlog-filter="'+value+'" aria-pressed="'+!hiddenPriorities.has(value)+'" aria-label="Показать '+(value?label:'без приоритета')+'">'+label+'</button>').join('');
     const rows=core.visibleEpics(plan,activeProduct,hiddenPriorities);
     $('backlogRows').innerHTML=rows.map(e=>'<div class="backlog-row" data-backlog-epic="'+esc(e.id)+'"><select class="backlog-priority" data-backlog-priority="'+esc(e.id)+'" data-priority="'+e.priority+'" aria-label="Приоритет эпика '+esc(e.name)+'">'+options(e.priority)+'</select><button type="button" class="backlog-epic-name" data-backlog-info="'+esc(e.id)+'">'+esc(e.name)+'</button>'+effortDots(e.effort,'row',e.id)+'<button type="button" class="product-info-button backlog-info" data-backlog-info="'+esc(e.id)+'" aria-label="Информация об эпике: '+esc(e.name)+'" title="Информация об эпике">ⓘ</button></div>').join('');
@@ -66,6 +66,40 @@
   function openInfo(id,trigger=null,edit=false){
     const e=findEpic(id);if(!e)return;detailId=id;renderDetailMeta();info.open(id,trigger,{kind:'epic',title:e.name});if(edit)info.setEditing(true);
   }
+  function setProductDeleteConfirmation(show){
+    $('backlogProductDeleteConfirm').hidden=!show;$('backlogProductActions').hidden=show;
+    $('editBacklogProductName').disabled=show;
+    if(show){
+      const item=liveProducts().find(p=>p.id===editingProductId),count=plan.epics.filter(e=>e.productId===item?.id&&!e.deleted).length;
+      $('backlogProductDeleteMessage').textContent='Удалить продукт «'+(item?.name||'')+'»'+(count?' и скрыть все его эпики ('+count+')':'')+'? Это действие можно отменить.';
+      $('cancelBacklogProductDelete').focus();
+    }
+  }
+  function openProductSettings(id){
+    const item=liveProducts().find(p=>p.id===id);if(!item||!ready)return;
+    editingProductId=id;$('editBacklogProductName').value=item.name;$('backlogProductError').hidden=true;setProductDeleteConfirmation(false);
+    $('backlogProductDialog').showModal();$('editBacklogProductName').focus();$('editBacklogProductName').select();
+  }
+  function closeProductSettings(){if($('backlogProductDialog').open)$('backlogProductDialog').close();editingProductId=null;}
+  $('closeBacklogProduct').onclick=$('cancelBacklogProduct').onclick=closeProductSettings;
+  $('backlogProductDialog').addEventListener('close',()=>{editingProductId=null;});
+  $('backlogProductForm').onsubmit=e=>{
+    e.preventDefault();if(!$('backlogProductDeleteConfirm').hidden)return;
+    const item=liveProducts().find(p=>p.id===editingProductId),name=$('editBacklogProductName').value.trim(),fail=text=>{$('backlogProductError').textContent=text;$('backlogProductError').hidden=false;};
+    if(!item)return fail('Продукт больше недоступен.');
+    if(!name||name.length>80)return fail('Укажите название продукта.');
+    if(liveProducts().some(p=>p.id!==item.id&&p.name.toLocaleLowerCase('ru')===name.toLocaleLowerCase('ru')))return fail('Продукт с таким названием уже существует.');
+    if(item.name!==name){endAction();item.name=name;persist();endAction();render();renderDetailMeta();}
+    closeProductSettings();
+  };
+  $('deleteBacklogProduct').onclick=()=>setProductDeleteConfirmation(true);
+  $('cancelBacklogProductDelete').onclick=()=>setProductDeleteConfirmation(false);
+  $('confirmBacklogProductDelete').onclick=()=>{
+    const item=liveProducts().find(p=>p.id===editingProductId);if(!item){closeProductSettings();return;}
+    endAction();item.deleted=true;recentDeletedProductId=item.id;persist();endAction();
+    if(detailId&&!findEpic(detailId))info.close();
+    closeProductSettings();ensureProduct();rememberView();render();notice('Продукт удалён · Ctrl/⌘+Z — отменить');
+  };
   function renderDraftEffort(){$('backlogEpicEffort').innerHTML=effortDots(draftEffort,'draft');}
   function updateNewProduct(){
     const isNew=$('backlogProduct').value==='new';$('newBacklogProductField').hidden=!isNew;$('newBacklogProduct').required=isNew;
@@ -95,6 +129,7 @@
     openInfo(item.id,null,true);
   };
   document.addEventListener('click',e=>{
+    const settings=e.target.closest('[data-backlog-product-info]');if(settings){openProductSettings(settings.dataset.backlogProductInfo);return;}
     const p=e.target.closest('[data-backlog-product]');if(p){activeProduct=p.dataset.backlogProduct;rememberView();render();return;}
     const f=e.target.closest('[data-backlog-filter]');if(f){const v=f.dataset.backlogFilter;hiddenPriorities.has(v)?hiddenPriorities.delete(v):hiddenPriorities.add(v);rememberView();render();return;}
     const show=e.target.closest('[data-backlog-info]');if(show){openInfo(show.dataset.backlogInfo,show);return;}
@@ -115,6 +150,7 @@
   }
   function applyCloudPlan(next){
     plan=next;ensureProduct();render();
+    if(editingProductId&&!liveProducts().some(p=>p.id===editingProductId))closeProductSettings();
     if(detailId){if(findEpic(detailId)){info.refresh();renderDetailMeta();}else info.close();}
     return true;
   }
@@ -125,14 +161,14 @@
   }
   document.addEventListener('keydown',async e=>{
     if(!(e.ctrlKey||e.metaKey)||e.shiftKey||e.key.toLowerCase()!=='z'||e.target.closest('input,textarea,[contenteditable=true]')||!cloud||main.hidden)return;
-    e.preventDefault();const result=await cloud.undo();notice(({undone:'Действие отменено',empty:'Нет действий для отмены',conflict:'Отмена пропущена: данные уже изменились',offline:'Не удалось отменить. Проверьте связь.'})[result]||'');
+    e.preventDefault();const result=await cloud.undo();if(result==='undone'&&recentDeletedProductId&&liveProducts().some(p=>p.id===recentDeletedProductId)){activeProduct=recentDeletedProductId;recentDeletedProductId=null;rememberView();render();}notice(({undone:'Действие отменено',empty:'Нет действий для отмены',conflict:'Отмена пропущена: данные уже изменились',offline:'Не удалось отменить. Проверьте связь.'})[result]||'');
   });
   for(const link of document.querySelectorAll('[data-plan-mode]'))link.addEventListener('click',async e=>{
     if(e.button!==0||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;if(link.getAttribute('aria-current')==='page'){e.preventDefault();return;}
     if(cloud?.pending?.length){e.preventDefault();await cloud.flush();if(cloud.pending.length){notice('Дождитесь сохранения изменений.');return;}location.href=link.href;}
   });
   window.addEventListener('hashchange',()=>{routeHandled=null;openShared();});
-  window.addEventListener('tracker-auth-lost',()=>{cloud?.stop();if(info.dialog.open)info.close();closeCreate();});
+  window.addEventListener('tracker-auth-lost',()=>{cloud?.stop();if(info.dialog.open)info.close();closeCreate();closeProductSettings();});
   $('logoutButton').onclick=async()=>{try{$('logoutButton').disabled=true;if(cloud?.pending?.length){await cloud.flush();if(cloud.pending.length)throw new Error('Дождитесь сохранения изменений.');}await root.trackerSignOut();}catch(e){$('logoutButton').disabled=false;notice(e.message);}};
   render();
   if(root.SharedTracker){main.inert=true;root.trackerAuthReady.then(()=>{cloud=new root.SharedTracker({...root.TRACKER_CLOUD,scope:'backlog',entityTable:'tracker_backlog_entities',mutateRpc:'tracker_backlog_mutate',undoRpc:'tracker_backlog_undo',codec:core},applyCloudPlan,status);cloud.start();});}

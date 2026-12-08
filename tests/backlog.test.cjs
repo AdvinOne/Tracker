@@ -70,3 +70,25 @@ test('Backlog deep links select the correct product and existing planning modes 
     assert.ok(!index.includes('backlog.js'));assert.ok(!fs.readFileSync('dist/backlog.html','utf8').includes('src="app.js'));
   }finally{t.dom.window.close();}
 });
+
+test('Selected backlog product settings rename it, reject duplicates, and soft-delete only after confirmation',async()=>{
+  const t=setup();try{
+    await Promise.resolve();const {q}=t;
+    const settings=()=>q('[data-backlog-product-info="'+id(1)+'"]');
+    settings().click();assert.equal(q('#backlogProductDialog').open,true);assert.equal(q('#editBacklogProductName').value,'School');
+    const form=q('#backlogProductForm'),save=()=>form.dispatchEvent(new t.w.Event('submit',{bubbles:true,cancelable:true}));
+    q('#editBacklogProductName').value='Pre-school';save();assert.equal(q('#backlogProductError').hidden,false);assert.equal(t.w.shared.captures.length,0);
+    q('#editBacklogProductName').value='New school name';save();assert.equal(q('#backlogProductDialog').open,false);
+    assert.ok(q('[data-backlog-product="'+id(1)+'"]').textContent.includes('New school name'));assert.equal(t.last().products.find(p=>p.id===id(1)).name,'New school name');
+    assert.deepEqual(t.last().epics,fixture.epics);assert.deepEqual(t.rows(),['Must second','Should third','Could first','Unrated']);
+    settings().click();q('#deleteBacklogProduct').click();assert.equal(q('#backlogProductDeleteConfirm').hidden,false);assert.match(q('#backlogProductDeleteMessage').textContent,/4/);
+    q('#cancelBacklogProductDelete').click();assert.equal(q('#backlogProductDeleteConfirm').hidden,true);assert.equal(t.last().products.find(p=>p.id===id(1)).deleted,false);
+    q('#deleteBacklogProduct').click();q('#confirmBacklogProductDelete').click();
+    assert.equal(t.last().products.find(p=>p.id===id(1)).deleted,true);assert.deepEqual(t.last().epics,fixture.epics);assert.deepEqual(t.rows(),['Other product']);
+    const restored=structuredClone(t.last());restored.products.find(p=>p.id===id(1)).deleted=false;
+    t.w.shared.undo=async()=>{t.w.shared.apply(restored);return 'undone';};
+    t.d.body.dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'z',metaKey:true,bubbles:true}));await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(t.rows(),['Must second','Should third','Could first','Unrated']);
+    assert.ok(settings());assert.equal(t.w.localStorage.getItem('rhythm-backlog-product-v1'),id(1));
+  }finally{t.dom.window.close();}
+});
