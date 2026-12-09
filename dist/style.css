@@ -591,3 +591,7 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
  .backlog-mode .backlog-info{grid-column:4;grid-row:1}
  .backlog-mode .backlog-status-heading{display:none}
 }
+
+/* A story with tasks represents their dates and cannot be moved independently. */
+.sprint-mode .task-row.is-story-aggregate .task-bar{cursor:default}
+.sprint-mode .task-row.is-story-aggregate .resize-handle{display:none}

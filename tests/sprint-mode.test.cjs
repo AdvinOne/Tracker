@@ -619,3 +619,66 @@ test('Creating a sprint story with a new epic saves the catalog first; child tas
   assert.equal(encoded.get('t:'+story.id).payload.catalogEpicId,newEpic.id);assert.equal(encoded.get('t:child').payload.catalogEpicId,undefined);
  }finally{t.dom.window.close();}
 });
+
+test('A decomposed story is read-only and bounded by all active child dates, even when filtered',async()=>{
+ const parent=story('s1','Epic A',0,11),left={...story('c1','Epic A',2,3),parentStoryId:'s1',priority:'M'},right={...story('c2','Epic A',8,9),parentStoryId:'s1',priority:'S'};
+ const fixture={...sprintPlan,tasks:[parent,left,right,story('s2','Epic B',0,1)]};
+ const t=setup({data:fixture,cloud:true}),season=setup({mode:'season'});try{
+  await Promise.resolve();
+  const row=id=>t.q('[data-task-id="'+id+'"]'),bar=id=>row(id).querySelector('.task-bar'),value=id=>bar(id).getAttribute('aria-valuetext');
+  assert.equal(row('s1').classList.contains('is-story-aggregate'),true);
+  assert.equal(bar('s1').getAttribute('aria-readonly'),'true');
+  assert.equal(bar('s1').querySelector('[data-edge=left]').hidden,true);
+  assert.equal(value('s1'),'16 дек · Ср — 23 дек · Ср');
+  assert.equal(row('s1').querySelector('.bar-duration').textContent,'6 дн.');
+  assert.equal(bar('s1').style.left,bar('c1').style.left);
+  assert.equal(t.q('.epic-summary .product-summary-bar').style.width,bar('s1').style.width);
+  assert.equal(bar('c1').getAttribute('aria-readonly'),'false');
+  assert.equal(bar('s2').getAttribute('aria-readonly'),'false');
+  assert.equal(season.q('.task-row.is-story-aggregate'),null);
+  const captureCount=t.w.shared.captures.length;
+  bar('s1').dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+  bar('s1').dispatchEvent(new t.w.MouseEvent('pointerdown',{bubbles:true,button:0,clientX:100}));
+  bar('s1').dispatchEvent(new t.w.MouseEvent('pointermove',{bubbles:true,clientX:300}));
+  bar('s1').dispatchEvent(new t.w.MouseEvent('pointerup',{bubbles:true}));
+  assert.equal(t.saved().tasks.find(x=>x.id==='s1').start,0);assert.equal(value('s1'),'16 дек · Ср — 23 дек · Ср');
+  t.q('[data-priority-filter="S"]').click();assert.equal(row('c2').hidden,true);assert.equal(value('s1'),'16 дек · Ср — 23 дек · Ср');
+  t.q('[data-priority-filter="S"]').click();
+  bar('c1').dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+  assert.equal(value('s1'),'17 дек · Чт — 23 дек · Ср');
+  assert.equal(t.saved().tasks.find(x=>x.id==='s1').start,0);
+  // A remotely moved child updates the parent, even if the parent retains its old stored dates.
+  const remote=structuredClone(t.saved());remote.tasks.find(x=>x.id==='c2').end=11;t.w.shared.change(remote);
+  assert.equal(value('s1'),'17 дек · Чт — 25 дек · Пт');
+  t.q('[data-task-id="c2"] [data-delete]').click();assert.equal(value('s1'),value('c1'));
+  t.q('[data-task-id="c1"] [data-delete]').click();assert.equal(row('s1').classList.contains('is-story-aggregate'),false);
+  assert.equal(bar('s1').querySelector('[data-edge=left]').hidden,false);assert.equal(bar('s1').getAttribute('aria-readonly'),'false');
+  assert.equal(value('s1'),'14 дек · Пн — 25 дек · Пт');
+  assert.ok(t.w.shared.captures.length>captureCount);
+ }finally{t.dom.window.close();season.dom.window.close();}
+});
+test('Working-date group moves never change stored dates of a story with children',()=>{
+ const parent=story('s1','Epic A',0,11),child={...story('c1','Epic A',2,3),parentStoryId:'s1'},other=story('s2','Epic B',0,1);
+ const tasks=[parent,child,other],slots=[0,1,2,3,4,7,8,9,10,11];
+ assert.deepEqual(core.storyTimeframe(parent,tasks),{start:2,end:3,derived:true});
+ assert.deepEqual(core.storyTimeframe(child,tasks),{start:2,end:3,derived:false});
+ const moved=core.moveWorkingTaskDates(tasks,tasks,1,slots);
+ assert.deepEqual(moved.map(t=>[t.start,t.end]),[[0,11],[3,4],[1,2]]);
+ assert.deepEqual(core.storyTimeframe(moved[0],moved),{start:3,end:4,derived:true});
+});
+
+test('Resizing a child task updates the story bounds without writing parent dates',()=>{
+ const parent=story('s1','Epic A',0,11),child={...story('c1','Epic A',1,2),parentStoryId:'s1'};
+ const t=setup({data:{...sprintPlan,tasks:[parent,child]}});try{
+  const bar=t.q('[data-task-id="c1"] .task-bar'),parentBar=t.q('[data-task-id="s1"] .task-bar');
+  bar.setPointerCapture=()=>{};bar.hasPointerCapture=()=>false;
+  bar.closest('.track').getBoundingClientRect=()=>({width:1000});
+  const pointer=(target,type,x)=>{const e=new t.w.MouseEvent(type,{bubbles:true,button:0,clientX:x});Object.defineProperty(e,'pointerId',{value:1});target.dispatchEvent(e);};
+  pointer(bar.querySelector('[data-edge=right]'),'pointerdown',100);
+  pointer(bar,'pointermove',300);
+  assert.equal(parentBar.getAttribute('aria-valuetext'),'15 дек · Вт — 18 дек · Пт');
+  pointer(bar,'pointerup',300);
+  assert.deepEqual(t.saved().tasks.map(x=>[x.start,x.end]),[[0,11],[1,4]]);
+  assert.equal(parentBar.querySelector('.bar-duration').textContent,'4 дн.');
+ }finally{t.dom.window.close();}
+});

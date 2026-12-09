@@ -47,6 +47,8 @@ function timeframeLocked(t){return !isSprint&&t?.timeframeLocked===true;}
 function isChildTask(t){return isSprint&&!!t?.parentStoryId}
 function parentStory(t,list=tasks){return isChildTask(t)?list.find(story=>story.id===t.parentStoryId&&!isChildTask(story)):null;}
 function childTasks(story,list=tasks){return isSprint&&story&&!isChildTask(story)?list.filter(t=>t.parentStoryId===story.id):[];}
+function effectiveTimeframe(t){return isSprint?TrackerSyncCore.storyTimeframe(t,tasks):{start:t.start,end:t.end,derived:false};}
+function dateEditingBlocked(t){return timeframeLocked(t)||!!(isSprint&&t&&childTasks(t).length);}
 function groupTasks(list){return (isSprint?TrackerSyncCore.groupEpicTasks:TrackerSyncCore.groupProductTasks)(projectCatalogLinks(list))}
 
 let hadLocalPlan=false,hadCloudCache=false,hasPreCloudBackup=false;
@@ -398,7 +400,7 @@ function renderSprintSummaries(){
     const grid=row.querySelector('.grid');
     const stamp=sprintStart+':'+selected;
     if(grid.dataset.stamp!==stamp){grid.innerHTML=gridMarkup();grid.dataset.stamp=stamp;}
-    const slots=workingOffsets(),start=Math.min(...list.map(t=>t.start)),end=Math.max(...list.map(t=>t.end)),bar=row.querySelector('.product-summary-bar'),projected=workingRange(start,end,slots);
+    const slots=workingOffsets(),ranges=list.map(effectiveTimeframe),start=Math.min(...ranges.map(t=>t.start)),end=Math.max(...ranges.map(t=>t.end)),bar=row.querySelector('.product-summary-bar'),projected=workingRange(start,end,slots);
     bar.style.left=`calc(${projected.start/visibleSprints*100}% + 5px)`;bar.style.width=`calc(${(projected.end-projected.start+1)/visibleSprints*100}% - 10px)`;
     bar.querySelector('span').textContent=label;
     const range=projected.count?`${label}: ${sprintText(slots[projected.start])} — ${sprintText(slots[projected.end])}`:`${label}: только выходные`;bar.setAttribute('aria-label',range);bar.title=range;
@@ -471,7 +473,8 @@ function renderDerived(){
     row.classList.toggle('is-unassigned',unassigned);
     row.querySelector('.unassigned-label').hidden=!unassigned;
     row.querySelector('.bar-unassigned').hidden=!unassigned;
-    const bar=row.querySelector('.task-bar'),slots=isSprint?workingOffsets():null,projected=isSprint?workingRange(t.start,t.end,slots):null;
+    const frame=effectiveTimeframe(t),bar=row.querySelector('.task-bar'),slots=isSprint?workingOffsets():null,projected=isSprint?workingRange(frame.start,frame.end,slots):null;
+    if(isSprint){row.classList.toggle('is-story-aggregate',frame.derived);bar.setAttribute('aria-readonly',String(frame.derived));for(const handle of bar.querySelectorAll('[data-edge]'))handle.hidden=frame.derived;}
     const from=isSprint?projected.start:Math.max(t.start,base)-base,to=isSprint?projected.end:Math.min(t.end,base+visibleSprints-1)-base;
     bar.hidden=from>to;row.querySelector('.empty-plan').hidden=from<=to;
     bar.style.left=`calc(${from/visibleSprints*100}% + 5px)`;bar.style.width=`calc(${(to-from+1)/visibleSprints*100}% - 10px)`;
@@ -484,7 +487,8 @@ function renderDerived(){
     }
     bar.setAttribute('aria-label',`Положение задачи ${taskDisplayName(t)||'Без названия'}${leader?' — '+(isChildTask(t)?'исполнитель: ':'лидер: ')+leader.first:''}${unassigned?' — исполнитель не назначен':''}${weekendOnly?' — только выходные, перенесите на рабочий день':''}`);
     if(timeframeLocked(t))bar.setAttribute('aria-label',bar.getAttribute('aria-label')+' — сроки зафиксированы');
-    bar.title=timeframeLocked(t)?'Сроки зафиксированы — нажмите замок слева для изменения':weekendOnly?'Сторя была запланирована только на выходные. Перенесите её на рабочий день.':unassigned?'Исполнитель не назначен':leader?(isChildTask(t)?'Исполнитель: ':'Лидер: ')+leader.first:'';
+    if(frame.derived)bar.setAttribute('aria-label',bar.getAttribute('aria-label')+' — сроки по задачам');
+    bar.title=frame.derived?'Сроки определяются вложенными задачами':timeframeLocked(t)?'Сроки зафиксированы — нажмите замок слева для изменения':weekendOnly?'Сторя была запланирована только на выходные. Перенесите её на рабочий день.':unassigned?'Исполнитель не назначен':leader?(isChildTask(t)?'Исполнитель: ':'Лидер: ')+leader.first:'';
     bar.setAttribute('aria-valuemin','1');bar.setAttribute('aria-valuemax',String(isSprint?visibleSprints:totalSlots));bar.setAttribute('aria-valuenow',isSprint?projected.start+1:t.start+1);bar.setAttribute('aria-valuetext',isSprint?(weekendOnly?'Только выходные':`${sprintText(slots[projected.start])} — ${sprintText(slots[projected.end])}`):`Спринты ${t.start+1}–${t.end+1}`);
     const priority=TrackerSyncCore.priorityKey(t),priorityButton=row.querySelector('[data-task-priority]');
     priorityButton.textContent=priority||'—';priorityButton.dataset.priority=priority;
@@ -710,11 +714,11 @@ $('taskRows').addEventListener('keydown',e=>{
 $('taskRows').addEventListener('pointerdown',e=>{
   const bar=e.target.closest('.task-bar');if(!bar||e.button!==0)return;
   const t=tasks.find(t=>t.id===bar.closest('[data-task-id]').dataset.taskId);selectTask(t.id);
-  if(timeframeLocked(t))return;
+  if(dateEditingBlocked(t))return;
   const edge=e.target.closest('[data-edge]')?.dataset.edge;
   const ids=edge?new Set([t.id]):selectedTaskIds.has(t.id)?selectedTaskIds:new Set([t.id]);
   cloud?.endAction();
-  drag={id:t.id,x:e.clientX,start:t.start,end:t.end,edge,origins:tasks.filter(t=>ids.has(t.id)&&!timeframeLocked(t)).map(({id,start,end})=>({id,start,end})),width:bar.closest('.track').getBoundingClientRect().width,bar,pointerId:e.pointerId};
+  drag={id:t.id,x:e.clientX,start:t.start,end:t.end,edge,origins:tasks.filter(t=>ids.has(t.id)&&!dateEditingBlocked(t)).map(({id,start,end})=>({id,start,end})),width:bar.closest('.track').getBoundingClientRect().width,bar,pointerId:e.pointerId};
   bar.focus();bar.setPointerCapture(e.pointerId);e.preventDefault();
 });
 $('taskRows').addEventListener('pointermove',e=>{
@@ -744,10 +748,10 @@ $('taskRows').addEventListener('keydown',e=>{
   if(!e.target.closest('.task-bar')||e.altKey||e.ctrlKey||e.metaKey||!['ArrowLeft','ArrowRight'].includes(e.key))return;
   e.preventDefault();
   const id=e.target.closest('[data-task-id]').dataset.taskId;
-  if(timeframeLocked(tasks.find(t=>t.id===id)))return;
+  if(dateEditingBlocked(tasks.find(t=>t.id===id)))return;
   const ids=selectedTaskIds.has(id)?selectedTaskIds:new Set([id]);
   cloud?.endAction();
-  tasks=moveDates(tasks,tasks.filter(t=>ids.has(t.id)&&!timeframeLocked(t)),e.key==='ArrowLeft'?-1:1);save();cloud?.endAction();
+  tasks=moveDates(tasks,tasks.filter(t=>ids.has(t.id)&&!dateEditingBlocked(t)),e.key==='ArrowLeft'?-1:1);save();cloud?.endAction();
 });
 if(!isSprint)document.querySelector('main').classList.add('season-mode');
 if(isSprint){

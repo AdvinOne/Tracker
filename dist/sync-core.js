@@ -157,8 +157,16 @@
     const next=slots.findIndex(offset=>offset>=start),index=next<0?slots.length-1:next;
     return {start:index,end:index,count:0};
   }
+  // Parent story dates are derived from all of its active tasks, not the visible
+  // subset. The stored dates remain the editable fallback when it has no tasks.
+  function storyTimeframe(task,tasks){
+    const children=task.parentStoryId?[]:tasks.filter(t=>t.parentStoryId===task.id);
+    if(!children.length)return {start:task.start,end:task.end,derived:false};
+    return {start:Math.min(...children.map(t=>t.start)),end:Math.max(...children.map(t=>t.end)),derived:true};
+  }
   function moveWorkingTaskDates(tasks,origins,delta,slots){
-    const live=new Set(tasks.map(t=>t.id)),selected=origins.filter(t=>live.has(t.id)).map(t=>({...t,range:workingRange(t.start,t.end,slots)}));
+    const parents=new Set(tasks.filter(t=>t.parentStoryId).map(t=>t.parentStoryId));
+    const live=new Set(tasks.filter(t=>t.parentStoryId||!parents.has(t.id)).map(t=>t.id)),selected=origins.filter(t=>live.has(t.id)).map(t=>({...t,range:workingRange(t.start,t.end,slots)}));
     if(!selected.length||!slots.length)return tasks;
     const d=Math.max(-Math.min(...selected.map(t=>t.range.start)),Math.min(slots.length-1-Math.max(...selected.map(t=>t.range.end)),Math.round(delta)));
     const dates=new Map(selected.map(t=>[t.id,d===0?{start:t.start,end:t.end}:{start:slots[t.range.start+d],end:slots[t.range.end+d]}]));
@@ -210,6 +218,6 @@
     peek(){return this.entries.at(-1);}
     pop(){this.key=null;return this.entries.pop();}
   }
-  const api={toEntities,diffEntities,applyOperation,toPlan,groupProductTasks,groupEpicTasks,reorderProductTasks,UndoHistory,undoChanges,summarizeProducts,taskRange,moveTaskDates,workingRange,moveWorkingTaskDates,resizeWorkingTaskDates,priorityKey,storyTypes,storyTypeKey};
+  const api={toEntities,diffEntities,applyOperation,toPlan,groupProductTasks,groupEpicTasks,reorderProductTasks,UndoHistory,undoChanges,summarizeProducts,taskRange,moveTaskDates,workingRange,moveWorkingTaskDates,resizeWorkingTaskDates,storyTimeframe,priorityKey,storyTypes,storyTypeKey};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.TrackerSyncCore=api;
 })(globalThis);
