@@ -11,6 +11,47 @@
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const liveProducts=()=>plan.products.filter(p=>!p.deleted);
   const findEpic=id=>plan.epics.find(e=>e.id===id&&!e.deleted&&liveProducts().some(p=>p.id===e.productId));
+  // Planning is derived from stable catalog references, never stored as a second status.
+  let planningFlags=new Map(),planningAvailable=false,planningRequest=null,planningTimer=null,planningStarted=false,planningStopped=false;
+  function planningState(id){
+    if(!planningAvailable)return {key:'unknown',label:'—',title:'Статус планирования пока не загружен'};
+    const flags=planningFlags.get(id);
+    if(!flags)return {key:'backlog',label:'Backlog',title:'Эпик не запланирован'};
+    return {key:'planned',label:'Запланирован',title:flags.in_season&&flags.in_sprint?'Есть в сезоне и спринте':flags.in_season?'Есть в сезоне':'Есть в спринте'};
+  }
+  function planningBadge(id){
+    const state=planningState(id);
+    return '<span class="backlog-planning-status" data-planning-status="'+state.key+'" title="'+esc(state.title)+'" aria-label="'+esc(state.title)+'">'+state.label+'</span>';
+  }
+  function updatePlanningBadges(){
+    for(const row of $('backlogRows').querySelectorAll('[data-backlog-epic]')){
+      const badge=row.querySelector('[data-planning-status]');if(!badge)continue;const state=planningState(row.dataset.backlogEpic);
+      badge.dataset.planningStatus=state.key;badge.textContent=state.label;badge.title=state.title;badge.setAttribute('aria-label',state.title);
+    }
+  }
+  async function refreshPlanningStatus(){
+    if(!planningStarted||planningStopped||!root.trackerClient?.rpc)return;
+    if(planningRequest)return planningRequest;
+    planningRequest=(async()=>{
+      try{
+        const {data,error}=await root.trackerClient.rpc('tracker_catalog_planned_epics',{p_board:root.TRACKER_CLOUD.boardId});
+        if(error)throw error;
+        if(planningStopped)return;
+        planningFlags=new Map((data||[]).filter(row=>typeof row.epic_id==='string'&&(row.in_season||row.in_sprint)).map(row=>[row.epic_id,row]));
+        planningAvailable=true;
+      }catch{if(!planningStopped)planningAvailable=false;}
+      finally{planningRequest=null;if(!planningStopped)updatePlanningBadges();}
+    })();
+    return planningRequest;
+  }
+  function startPlanningStatus(){
+    if(!root.trackerClient?.rpc)return;
+    planningStarted=true;refreshPlanningStatus();
+    planningTimer=setInterval(()=>{if(document.visibilityState==='visible')refreshPlanningStatus();},30000);
+  }
+  window.addEventListener('online',()=>refreshPlanningStatus());
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshPlanningStatus();});
+  window.addEventListener('offline',()=>{planningAvailable=false;updatePlanningBadges();});
   const nextPosition=list=>Math.max(0,...list.map(e=>e.position||0))+1024;
   const options=(selected)=>core.priorities.map(([value,label])=>'<option value="'+value+'"'+(value===selected?' selected':'')+'>'+label+'</option>').join('');
   const productOptions=(selected,create=false)=>liveProducts().map(p=>'<option value="'+esc(p.id)+'"'+(p.id===selected?' selected':'')+'>'+esc(p.name)+'</option>').join('')+(create?'<option value="new"'+(selected==='new'?' selected':'')+'>＋ Новый продукт</option>':'');
@@ -25,7 +66,7 @@
     $('backlogProducts').innerHTML=liveProducts().map(p=>'<div class="backlog-product-wrap'+(p.id===activeProduct?' is-active':'')+'"><button type="button" class="backlog-product" data-backlog-product="'+esc(p.id)+'" aria-pressed="'+(p.id===activeProduct)+'"><span class="backlog-product-dot" style="background:'+esc(p.color)+'" aria-hidden="true"></span>'+esc(p.name)+'</button>'+(p.id===activeProduct?'<button type="button" class="backlog-product-settings" data-backlog-product-info="'+esc(p.id)+'" aria-label="Управление продуктом: '+esc(p.name)+'" title="Редактировать или удалить продукт">ⓘ</button>':'')+'</div>').join('');
     $('backlogPriorities').innerHTML=core.priorities.map(([value,label])=>'<button type="button" class="priority-filter" data-backlog-filter="'+value+'" aria-pressed="'+!hiddenPriorities.has(value)+'" aria-label="Показать '+(value?label:'без приоритета')+'">'+label+'</button>').join('');
     const rows=core.visibleEpics(plan,activeProduct,hiddenPriorities);
-    $('backlogRows').innerHTML=rows.map(e=>'<div class="backlog-row" data-backlog-epic="'+esc(e.id)+'"><select class="backlog-priority" data-backlog-priority="'+esc(e.id)+'" data-priority="'+e.priority+'" aria-label="Приоритет эпика '+esc(e.name)+'">'+options(e.priority)+'</select><button type="button" class="backlog-epic-name" data-backlog-info="'+esc(e.id)+'">'+esc(e.name)+'</button>'+effortDots(e.effort,'row',e.id)+'<button type="button" class="product-info-button backlog-info" data-backlog-info="'+esc(e.id)+'" aria-label="Информация об эпике: '+esc(e.name)+'" title="Информация об эпике">ⓘ</button></div>').join('');
+    $('backlogRows').innerHTML=rows.map(e=>'<div class="backlog-row" data-backlog-epic="'+esc(e.id)+'"><select class="backlog-priority" data-backlog-priority="'+esc(e.id)+'" data-priority="'+e.priority+'" aria-label="Приоритет эпика '+esc(e.name)+'">'+options(e.priority)+'</select><button type="button" class="backlog-epic-name" data-backlog-info="'+esc(e.id)+'">'+esc(e.name)+'</button>'+effortDots(e.effort,'row',e.id)+planningBadge(e.id)+'<button type="button" class="product-info-button backlog-info" data-backlog-info="'+esc(e.id)+'" aria-label="Информация об эпике: '+esc(e.name)+'" title="Информация об эпике">ⓘ</button></div>').join('');
     $('backlogEmpty').hidden=!!rows.length;
     $('backlogEmpty').textContent=!activeProduct?'Добавьте первый эпик и продукт.':plan.epics.some(e=>e.productId===activeProduct&&!e.deleted)?'Нет эпиков с выбранными приоритетами.':'Добавьте первый эпик для этого продукта.';
   }
@@ -169,9 +210,9 @@
     if(cloud?.pending?.length){e.preventDefault();await cloud.flush();if(cloud.pending.length){notice('Дождитесь сохранения изменений.');return;}location.href=link.href;}
   });
   window.addEventListener('hashchange',()=>{routeHandled=null;openShared();});
-  window.addEventListener('tracker-auth-lost',()=>{cloud?.stop();if(info.dialog.open)info.close();closeCreate();closeProductSettings();});
+  window.addEventListener('tracker-auth-lost',()=>{planningStopped=true;clearInterval(planningTimer);cloud?.stop();if(info.dialog.open)info.close();closeCreate();closeProductSettings();});
   $('logoutButton').onclick=async()=>{try{$('logoutButton').disabled=true;if(cloud?.pending?.length){await cloud.flush();if(cloud.pending.length)throw new Error('Дождитесь сохранения изменений.');}await root.trackerSignOut();}catch(e){$('logoutButton').disabled=false;notice(e.message);}};
   render();
-  if(root.SharedTracker){main.inert=true;root.trackerAuthReady.then(()=>{cloud=new root.SharedTracker({...root.TRACKER_CLOUD,scope:'backlog',entityTable:'tracker_backlog_entities',mutateRpc:'tracker_backlog_mutate',undoRpc:'tracker_backlog_undo',codec:core},applyCloudPlan,status);cloud.start();});}
+  if(root.SharedTracker){main.inert=true;root.trackerAuthReady.then(()=>{cloud=new root.SharedTracker({...root.TRACKER_CLOUD,scope:'backlog',entityTable:'tracker_backlog_entities',mutateRpc:'tracker_backlog_mutate',undoRpc:'tracker_backlog_undo',codec:core},applyCloudPlan,status);cloud.start();startPlanningStatus();});}
   else openShared();
 })(globalThis);

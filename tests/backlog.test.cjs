@@ -4,7 +4,7 @@ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const product=(n,name)=>({id:id(n),name,color:'#739653',position:n*1024,deleted:false});
 const epic=(n,p,name,priority,effort)=>({id:id(n),productId:id(p),name,priority,effort,description:'',position:n*1024,deleted:false});
 const fixture={products:[product(1,'School'),product(2,'Pre-school')],epics:[epic(11,1,'Could first','C',5),epic(12,1,'Must second','M',1),epic(13,1,'Should third','S',4),epic(14,1,'Unrated','',0),epic(15,2,'Other product','M',2),{...epic(16,1,'Deleted','M',5),deleted:true}]};
-function setup({data=fixture,hash='',stored}={}){
+function setup({data=fixture,hash='',stored,planning=null}={}){
   const dom=new JSDOM(fs.readFileSync('dist/backlog.html','utf8'),{url:'https://advinone.github.io/Tracker/backlog.html'+hash,runScripts:'outside-only'}),w=dom.window,d=w.document;
   w.TextEncoder=TextEncoder;w.structuredClone=structuredClone;w.TRACKER_CLOUD={boardId:'4f3bd94f-4f60-4756-b865-c9af7ef82e6e'};
   w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
@@ -12,6 +12,7 @@ function setup({data=fixture,hash='',stored}={}){
   d.queryCommandState=()=>false;d.querySelector('main').hidden=false;
   if(stored)w.localStorage.setItem('rhythm-backlog-product-v1',stored);
   w.trackerAuthReady=Promise.resolve();
+  if(planning)w.trackerClient={rpc:async(name,args)=>planning(name,args)};
   w.SharedTracker=class{constructor(config,apply,status){this.config=config;this.apply=apply;this.status=status;this.ready=true;this.captures=[];w.shared=this;}start(){this.apply(structuredClone(data));this.status('saved');}capture(plan){this.captures.push(structuredClone(plan));}endAction(){}stop(){}};
   for(const f of ['sync-core.js','backlog-core.js','product-info.js','backlog.js'])w.eval(fs.readFileSync('dist/'+f,'utf8'));
   const q=s=>d.querySelector(s),qa=s=>[...d.querySelectorAll(s)];
@@ -102,5 +103,28 @@ test('Creating a backlog epic reveals its selected priority even if that filter 
     assert.equal(q('[data-backlog-filter="M"]').getAttribute('aria-pressed'),'true');
     assert.equal(q('[data-backlog-filter="C"]').getAttribute('aria-pressed'),'false');
     q('.product-info-close').click();
+  }finally{t.dom.window.close();}
+});
+
+test('Backlog planning status is computed from catalog IDs, independent of priority and effort, and refreshes without writing',async()=>{
+  let response={data:[{epic_id:id(12),in_season:true,in_sprint:false},{epic_id:id(11),in_season:false,in_sprint:true},{epic_id:id(13),in_season:true,in_sprint:true}],error:null},calls=0;
+  const t=setup({planning:(name,args)=>{calls++;assert.equal(name,'tracker_catalog_planned_epics');assert.equal(args.p_board,t.w.TRACKER_CLOUD.boardId);return response;}});
+  try{
+    const tick=()=>new Promise(resolve=>setImmediate(resolve));
+    await tick();
+    const badge=n=>t.q('[data-backlog-epic="'+id(n)+'"] [data-planning-status]');
+    assert.equal(badge(12).textContent,'Запланирован');assert.equal(badge(12).title,'Есть в сезоне');
+    assert.equal(badge(11).textContent,'Запланирован');assert.equal(badge(11).title,'Есть в спринте');
+    assert.equal(badge(13).title,'Есть в сезоне и спринте');assert.equal(badge(14).textContent,'Backlog');
+    assert.equal(t.w.shared.captures.length,0);
+    t.change(t.q('[data-backlog-priority="'+id(12)+'"]'),'W');
+    assert.equal(badge(12).textContent,'Запланирован');assert.equal(t.last().epics.find(e=>e.id===id(12)).planningStatus,undefined);
+    const captures=t.w.shared.captures.length;
+    response={data:[{epic_id:id(14),in_season:false,in_sprint:true}],error:null};
+    t.w.dispatchEvent(new t.w.Event('online'));await tick();
+    assert.equal(badge(12).textContent,'Backlog');assert.equal(badge(14).textContent,'Запланирован');assert.equal(t.w.shared.captures.length,captures);
+    response={data:null,error:{message:'network'}};
+    t.w.dispatchEvent(new t.w.Event('online'));await tick();assert.equal(badge(14).textContent,'—');assert.equal(badge(12).dataset.planningStatus,'unknown');
+    assert.equal(calls,3);
   }finally{t.dom.window.close();}
 });
