@@ -443,6 +443,7 @@ test('Roman Golov is an assignable BE member in both modes and in story and task
       const card=t.q('[data-member="rg"]');assert.equal(card.querySelector('b').textContent,'Роман');assert.equal(card.querySelector('small').textContent,'Голов');
       assert.equal(card.closest('section').getAttribute('aria-label'),'Бэкенд');
     }
+    season.q('[data-task-id="season"] [data-task-priority]').click();season.q('[data-priority-choice="M"]').click();
     season.q('#addPerson').click();assert.ok(season.q('#personOptions [data-add="rg"]'));season.q('#personOptions [data-add="rg"]').click();
     assert.equal(season.q('[data-member="rg"] .load-value').textContent,'50%');
     sprint.q('[data-task-id="s1"] [data-task-info]').click();assert.equal(sprint.q('#taskLeader option[value="rg"]').textContent,'Роман Голов');
@@ -681,4 +682,22 @@ test('Resizing a child task updates the story bounds without writing parent date
   assert.deepEqual(t.saved().tasks.map(x=>[x.start,x.end]),[[0,11],[1,4]]);
   assert.equal(parentBar.querySelector('.bar-duration').textContent,'4 дн.');
  }finally{t.dom.window.close();}
+});
+
+test('Season load counts only Must, Should and Could, regardless of filters and backlog priority',async()=>{
+ const t=setup({mode:'season',cloud:true}),sprint=setup({data:{...sprintPlan,tasks:[{...story('s1','Epic A',0,4),priority:'W',assignments:[{id:'sa',pct:100}]}]}});try{
+  await Promise.resolve();
+  const make=(id,priority,pct,end=1)=>({...seasonPlan.tasks[0],id,name:id,start:0,end,assignments:[{id:'sa',pct}],priority});
+  t.w.shared.change({...seasonPlan,tasks:[make('must','M',40),make('should','S',30),make('could','C',20),make('wont','W',80),make('blank','',70),make('legacy',undefined,60)]});
+  const load=()=>t.q('[data-member="sa"] .load-value').textContent;
+  assert.equal(load(),'90%');assert.equal(t.q('#average').textContent,'7%');assert.equal(t.q('[data-sprint="0"] .sprint-overload').hidden,true);
+  t.q('[data-priority-filter="M"]').click();assert.equal(t.q('[data-task-id="must"]').hidden,true);assert.equal(load(),'90%');
+  t.q('[data-product-toggle="Same product"]').click();assert.equal(load(),'90%');
+  t.q('[data-product-toggle="Same product"]').click();t.q('[data-priority-filter="M"]').click();
+  t.q('[data-task-id="should"] [data-task-priority]').click();t.q('[data-priority-choice="W"]').click();assert.equal(load(),'60%');
+  t.q('[data-task-id="blank"] [data-task-priority]').click();t.q('[data-priority-choice="C"]').click();assert.equal(load(),'130%');
+  assert.equal(t.q('[data-sprint="0"] .sprint-overload').hidden,false);
+  t.q('[data-sprint="2"]').click();assert.equal(load(),'0%');
+  assert.equal(sprint.q('[data-member="sa"] .load-value').textContent,'50%');
+ }finally{t.dom.window.close();sprint.dom.window.close();}
 });

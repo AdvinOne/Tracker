@@ -276,6 +276,7 @@ function calculateSprintLoads(taskList,members){
   const slots=isSprint?workingOffsets():null;
   const loads=Array.from({length:isSprint?1:totalSlots},()=>({totals:Object.fromEntries(members.map(p=>[p.id,0]))}));
   for(const task of taskList){
+    if(!isSprint&&!['M','S','C'].includes(TrackerSyncCore.priorityKey(task)))continue;
     if(isSprint&&(isChildTask(task)?!parentStory(task,taskList):childTasks(task,taskList).length>0))continue;
     const first=isSprint?0:task.start,last=isSprint?0:task.end;
     const weight=isSprint?workingRange(task.start,task.end,slots).count:1;
