@@ -502,3 +502,41 @@ test('New sprint stories and tasks reveal only the relevant disabled filters and
     assert.equal(q('[data-priority-filter=""]').getAttribute('aria-pressed'),'true');assert.equal(q('[data-priority-filter="C"]').getAttribute('aria-pressed'),'false');
   }finally{t.dom.window.close();}
 });
+
+test('Sprint story type labels, tree filter and selection are sprint-only; workload stays unchanged',async()=>{
+  const parent={...story('s1','Epic A',0,4),storyType:'discovery'},child={...story('c1','Epic A',0,1),parentStoryId:'s1',assignments:[{id:'my',pct:50}]};
+  const fixture={...sprintPlan,tasks:[parent,child,{...story('s2','Epic B',1,2),storyType:'delivery'},story('s3','Epic B',2,4)]};
+  const t=setup({data:fixture,cloud:true}),season=setup({mode:'season'});try{
+    await Promise.resolve();
+    const q=t.q,qa=t.qa,visible=()=>qa('.task-row:not([hidden])').map(r=>r.dataset.taskId);
+    assert.deepEqual(qa('[data-story-type-filter]').map(b=>b.textContent),['dis','del','—']);
+    assert.equal(q('[data-task-id="s1"] [data-story-type]').selectedOptions[0].textContent,'dis');
+    assert.equal(q('[data-task-id="c1"] [data-story-type]'),null);
+    assert.equal(season.q('#storyTypeFilters').hidden,true);assert.equal(season.qa('[data-story-type]').length,0);
+    const load=q('[data-member="my"] .load-value').textContent,captures=t.w.shared.captures.length;
+    q('[data-story-type-filter="discovery"]').click();assert.deepEqual(visible(),['s2','s3']);
+    assert.equal(q('[data-member="my"] .load-value').textContent,load);
+    assert.equal(t.w.shared.captures.length,captures);
+    assert.deepEqual(t.saved().hiddenStoryTypes,['discovery']);
+    q('[data-task-id="s2"] [data-story-focus]').click();assert.equal(q('[data-story-type-filter="delivery"]').disabled,true);
+    assert.deepEqual(visible(),['s2']);q('#clearStoryFocus').click();assert.deepEqual(visible(),['s2','s3']);
+    t.change(q('[data-task-id="s2"] [data-story-type]'),'discovery');assert.deepEqual(visible(),['s1','c1','s2','s3']);
+    assert.equal(t.saved().tasks.find(x=>x.id==='s2').storyType,'discovery');
+    assert.equal(t.w.shared.captures.at(-1).tasks.find(x=>x.id==='s2').storyType,'discovery');
+    q('[data-story-type-filter=""]').click();assert.equal(q('[data-task-id="s3"]').hidden,true);
+    q('#addTask').click();q('#addStoryOption').click();q('#storyName').value='Untyped new story';t.submit();
+    const created=t.saved().tasks.find(x=>x.name==='Untyped new story');assert.ok(created);
+    assert.equal(q('[data-task-id="'+created.id+'"]').hidden,false);
+    assert.deepEqual(JSON.parse(t.local.getItem(seasonKey)),seasonPlan);
+  }finally{t.dom.window.close();season.dom.window.close();}
+});
+test('Story type only serializes for sprint stories and can be undone or cleared',()=>{
+  const parent=story('s1','Epic A',0,4),plan={...sprintPlan,tasks:[parent,{...story('c1','Epic A',0,1),parentStoryId:'s1',storyType:'delivery'},{...seasonPlan.tasks[0],storyType:'discovery'}]};
+  const before=core.toEntities(plan),after=core.toEntities({...plan,tasks:plan.tasks.map(t=>t.id==='s1'?{...t,storyType:'discovery'}:t)});
+  assert.equal(after.get('t:c1').payload.storyType,undefined);
+  assert.equal(after.get('t:season').payload.storyType,undefined);
+  assert.equal(core.toPlan(after).tasks.find(t=>t.id==='s1').storyType,'discovery');
+  assert.deepEqual(core.diffEntities(before,after)[0].patches,[{path:['storyType'],value:'discovery'}]);
+  assert.deepEqual(core.undoChanges(before,after)[0].patches,[{path:['storyType'],remove:true}]);
+  assert.equal(core.storyTypeKey({}), '');
+});

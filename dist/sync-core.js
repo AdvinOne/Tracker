@@ -1,11 +1,14 @@
 (function(root){
   const priorityCodes=['M','S','C','W',''];
+  const storyTypes=['delivery','discovery',''];
+  function storyTypeKey(task){return storyTypes.includes(task?.storyType)?task.storyType:'';}
   function priorityKey(task){return priorityCodes.includes(task.priority)?task.priority:'';}
   function toEntities(plan){
     const result=new Map();
     function taskEntity(task,index,deleted){
       const payload={name:task.name,product:task.product,start:task.start,end:task.end,position:task.position??index*1024,assignments:Object.fromEntries(task.assignments.map(a=>[a.id,a.pct]))};
       for(const field of ['description','result','epic','sprintStart','leader','parentStoryId'])if(typeof task[field]==='string')payload[field]=task[field];
+      if(task.sprintStart&&!task.parentStoryId&&storyTypes.includes(task.storyType))payload.storyType=task.storyType;
       if(priorityCodes.includes(task.priority))payload.priority=task.priority;
       return {id:'t:'+task.id,kind:'task',deleted,payload};
     }
@@ -81,6 +84,7 @@
       if(typeof p.name!=='string'||typeof p.product!=='string'||!Number.isInteger(p.start)||!Number.isInteger(p.end)||p.start<0||p.end<p.start||p.end>23||!p.assignments||typeof p.assignments!=='object')continue;
       const task={id:entity.id.slice(2),year:2027,name:p.name,product:p.product,start:p.start,end:p.end,position:p.position||0,assignments:Object.entries(p.assignments).filter(([id,pct])=>Number.isFinite(pct)&&pct>=0&&pct<=100).map(([id,pct])=>({id,pct}))};
       for(const field of ['description','result','epic','sprintStart','leader','parentStoryId'])if(typeof p[field]==='string')task[field]=p[field];
+      if(p.sprintStart&&!p.parentStoryId&&storyTypes.includes(p.storyType))task.storyType=p.storyType;
       if(priorityCodes.includes(p.priority))task.priority=p.priority;
       if(entity.deleted)trash.push({task,index:0,deletedAt:entity.updated_at||''});else tasks.push(task);
     }
@@ -200,6 +204,6 @@
     peek(){return this.entries.at(-1);}
     pop(){this.key=null;return this.entries.pop();}
   }
-  const api={toEntities,diffEntities,applyOperation,toPlan,groupProductTasks,groupEpicTasks,reorderProductTasks,UndoHistory,undoChanges,summarizeProducts,taskRange,moveTaskDates,workingRange,moveWorkingTaskDates,resizeWorkingTaskDates,priorityKey};
+  const api={toEntities,diffEntities,applyOperation,toPlan,groupProductTasks,groupEpicTasks,reorderProductTasks,UndoHistory,undoChanges,summarizeProducts,taskRange,moveTaskDates,workingRange,moveWorkingTaskDates,resizeWorkingTaskDates,priorityKey,storyTypes,storyTypeKey};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.TrackerSyncCore=api;
 })(globalThis);
