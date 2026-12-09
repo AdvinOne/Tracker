@@ -5,7 +5,7 @@
   let resolveReady,authorized=false,busy=false;
   root.trackerAuthReady=new Promise(resolve=>{resolveReady=resolve;});
   const $=id=>document.getElementById(id);
-  const names=[['sa','Сергей Агапов'],['ak','Алина Козловцева'],['my','Мария Юферова'],['aa','Александра Альбицкая'],['dg','Диляра Голубятникова'],['fb','Федора Бобкова'],['ad','Алена Должкова'],['as','Анастасия Скворцова'],['al','Алексей Литвинов'],['ek','Евгений Колосков'],['sg','Сабина Грачева'],['au','Андрей Устинов'],['rg','Роман Голов'],['it','Идар Табухов'],['ans','Анна Соколова'],['arl','Артемий Ломакин']];
+  const names=[['sa','Сергей Агапов'],['ak','Алина Козловцева'],['my','Мария Юферова'],['aa','Александра Альбицкая'],['dg','Диляра Голубятникова'],['fb','Феодора Бобкова'],['ad','Алена Должкова'],['as','Анастасия Скворцова'],['al','Алексей Литвинов'],['ek','Евгений Колосков'],['sg','Сабина Грачева'],['au','Андрей Устинов'],['rg','Роман Голов'],['it','Идар Табухов'],['ans','Анна Соколова'],['arl','Артемий Ломакин']];
   for(const [code,name] of names){const option=document.createElement('option');option.value=code;option.textContent=name;$('loginMember').append(option);}
   function error(message){$('authError').textContent=message;$('authError').hidden=!message;}
   function loading(value){busy=value;$('loginSubmit').disabled=value;$('loginSubmit').textContent=value?'Подключение…':'Войти';$('loginMember').disabled=value;$('loginPassword').disabled=value;}

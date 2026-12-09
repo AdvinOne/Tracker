@@ -701,3 +701,13 @@ test('Season load counts only Must, Should and Could, regardless of filters and 
   assert.equal(sprint.q('[data-member="sa"] .load-value').textContent,'50%');
  }finally{t.dom.window.close();sprint.dom.window.close();}
 });
+
+test('Feodora Bobkova keeps the same team ID and corrected name in both views and login',()=>{
+ const sprint=setup(),season=setup({mode:'season'});try{
+  for(const t of [season,sprint]){
+   assert.equal(t.q('[data-member="fb"] b').textContent,'Феодора');
+   assert.equal(t.q('[data-member="fb"] small').textContent,'Бобкова');
+  }
+  assert.match(fs.readFileSync('dist/auth.js','utf8'),/\['fb','Феодора Бобкова'\]/);
+ }finally{sprint.dom.window.close();season.dom.window.close();}
+});
