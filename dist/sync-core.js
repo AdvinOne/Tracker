@@ -8,6 +8,7 @@
     function taskEntity(task,index,deleted){
       const payload={name:task.name,product:task.product,start:task.start,end:task.end,position:task.position??index*1024,assignments:Object.fromEntries(task.assignments.map(a=>[a.id,a.pct]))};
       for(const field of ['description','result','epic','sprintStart','leader','parentStoryId'])if(typeof task[field]==='string')payload[field]=task[field];
+      if(!task.sprintStart&&typeof task.timeframeLocked==='boolean')payload.timeframeLocked=task.timeframeLocked;
       if(task.sprintStart&&!task.parentStoryId&&storyTypes.includes(task.storyType))payload.storyType=task.storyType;
       if(priorityCodes.includes(task.priority))payload.priority=task.priority;
       return {id:'t:'+task.id,kind:'task',deleted,payload};
@@ -53,6 +54,7 @@
     if(old?.deleted&&op.action==='patch')return entities;
     const item=structuredClone(old||{id:op.id,kind:op.kind,deleted:false,payload:op.kind==='task'?{name:'Новая задача',product:'',start:0,end:0,position:0,assignments:{}}:op.kind==='epic'?{}:{color:'#739653'}});
     for(const patch of op.patches){
+      if(old?.kind==='task'&&!old.payload.sprintStart&&old.payload.timeframeLocked===true&&patch.path.length===1&&['start','end'].includes(patch.path[0]))continue;
       const target=patch.path.length===2?(item.payload[patch.path[0]]??={}):item.payload;
       const field=patch.path.at(-1);
       if(patch.remove)delete target[field];else target[field]=structuredClone(patch.value);
@@ -84,6 +86,7 @@
       if(typeof p.name!=='string'||typeof p.product!=='string'||!Number.isInteger(p.start)||!Number.isInteger(p.end)||p.start<0||p.end<p.start||p.end>23||!p.assignments||typeof p.assignments!=='object')continue;
       const task={id:entity.id.slice(2),year:2027,name:p.name,product:p.product,start:p.start,end:p.end,position:p.position||0,assignments:Object.entries(p.assignments).filter(([id,pct])=>Number.isFinite(pct)&&pct>=0&&pct<=100).map(([id,pct])=>({id,pct}))};
       for(const field of ['description','result','epic','sprintStart','leader','parentStoryId'])if(typeof p[field]==='string')task[field]=p[field];
+      if(!p.sprintStart&&typeof p.timeframeLocked==='boolean')task.timeframeLocked=p.timeframeLocked;
       if(p.sprintStart&&!p.parentStoryId&&storyTypes.includes(p.storyType))task.storyType=p.storyType;
       if(priorityCodes.includes(p.priority))task.priority=p.priority;
       if(entity.deleted)trash.push({task,index:0,deletedAt:entity.updated_at||''});else tasks.push(task);
@@ -135,7 +138,7 @@
     return b<0?[]:a<0?[targetId]:tasks.slice(Math.min(a,b),Math.max(a,b)+1).map(t=>t.id);
   }
   function moveTaskDates(tasks,origins,delta,lastSlot=23){
-    const live=new Set(tasks.map(t=>t.id)),selected=origins.filter(t=>live.has(t.id));
+    const live=new Set(tasks.filter(t=>t.sprintStart||t.timeframeLocked!==true).map(t=>t.id)),selected=origins.filter(t=>live.has(t.id));
     if(!selected.length)return tasks;
     const d=Math.max(-Math.min(...selected.map(t=>t.start)),Math.min(lastSlot-Math.max(...selected.map(t=>t.end)),Math.round(delta)));
     const dates=new Map(selected.map(t=>[t.id,{start:t.start+d,end:t.end+d}]));

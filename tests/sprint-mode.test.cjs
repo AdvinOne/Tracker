@@ -540,3 +540,36 @@ test('Story type only serializes for sprint stories and can be undone or cleared
   assert.deepEqual(core.undoChanges(before,after)[0].patches,[{path:['storyType'],remove:true}]);
   assert.equal(core.storyTypeKey({}), '');
 });
+
+test('Season timeframe lock prevents date edits, skips locked rows in group moves and remains editable otherwise',async()=>{
+  const t=setup({mode:'season',cloud:true}),sprint=setup();try{
+    await Promise.resolve();
+    t.w.shared.change({...seasonPlan,tasks:[
+      {...seasonPlan.tasks[0],start:1,end:3},
+      {...seasonPlan.tasks[0],id:'second',name:'Second',start:5,end:7,position:1024,timeframeLocked:true}
+    ]});
+    const row=id=>t.q('[data-task-id="'+id+'"]'),bar=id=>row(id).querySelector('.task-bar'),lock=id=>row(id).querySelector('[data-timeframe-lock]');
+    const saved=()=>JSON.parse(t.local.getItem(seasonKey)).tasks;
+    assert.equal(sprint.qa('[data-timeframe-lock]').length,0);
+    assert.equal(lock('season').hidden,false);assert.equal(lock('second').hidden,false);
+    assert.equal(row('second').classList.contains('is-timeframe-locked'),true);
+    assert.equal(bar('second').querySelector('[data-edge]').hidden,true);
+    lock('season').click();assert.equal(lock('season').getAttribute('aria-pressed'),'true');
+    assert.equal(row('season').classList.contains('is-timeframe-locked'),true);
+    bar('season').dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+    assert.equal(saved().find(x=>x.id==='season').start,1);
+    bar('season').dispatchEvent(new t.w.MouseEvent('pointerdown',{bubbles:true,button:0,clientX:100}));
+    bar('season').dispatchEvent(new t.w.MouseEvent('pointermove',{bubbles:true,clientX:400}));
+    bar('season').dispatchEvent(new t.w.MouseEvent('pointerup',{bubbles:true}));
+    assert.equal(saved().find(x=>x.id==='season').end,3);
+    const input=row('season').querySelector('.task-name');input.value='Edited';input.dispatchEvent(new t.w.Event('input',{bubbles:true}));
+    assert.equal(saved().find(x=>x.id==='season').name,'Edited');
+    assert.equal(t.w.shared.captures.at(-1).tasks.find(x=>x.id==='season').timeframeLocked,true);
+    lock('season').click();assert.equal(row('season').classList.contains('is-timeframe-locked'),false);
+    assert.equal(bar('season').querySelector('[data-edge]').hidden,false);
+    bar('season').dispatchEvent(new t.w.MouseEvent('pointerdown',{bubbles:true,ctrlKey:true,button:0}));
+    bar('second').dispatchEvent(new t.w.MouseEvent('pointerdown',{bubbles:true,ctrlKey:true,button:0}));
+    bar('season').dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+    assert.deepEqual(saved().map(x=>[x.start,x.end]),[[2,4],[5,7]]);
+  }finally{t.dom.window.close();sprint.dom.window.close();}
+});

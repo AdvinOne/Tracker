@@ -569,3 +569,14 @@ body.resizing-task-column,body.resizing-task-column *{cursor:col-resize!importan
 .story-type-select[data-type="delivery"],.story-type-filter[data-story-type-filter="delivery"][aria-pressed="true"]{background:#edf2f8;color:#4b6f9b;border-color:#d6e2ef}
 .story-type-select:focus-visible{outline:2px solid #718f63;outline-offset:1px}
 @media(max-width:650px){.story-type-filters{margin-left:0;padding-right:0;border:0}.sprint-mode .story-type-filters + .priority-filters{width:auto}}
+
+/* Date lock is a season-only task attribute, separate from column pinning. */
+.season-mode .task-info{grid-template-columns:minmax(0,1fr) 20px 22px 20px 24px}
+.season-mode .timeframe-lock-button{grid-column:2;grid-row:1 / 3;align-self:center;display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:4px;background:transparent;color:#75826e;cursor:pointer}
+.season-mode .timeframe-lock-button:hover,.season-mode .timeframe-lock-button:focus-visible{background:#e8eee1;color:#344d29}
+.season-mode .timeframe-lock-button[aria-pressed="true"]{background:#e5eedb;color:#54764b}
+.season-mode .task-priority-button{grid-column:3}
+.season-mode .task-info-button{grid-column:4}
+.season-mode .delete-task{grid-column:5}
+.season-mode .task-row.is-timeframe-locked .task-bar{cursor:default;background:repeating-linear-gradient(135deg,transparent 0 5px,color-mix(in srgb,var(--product-color) 28%,transparent) 5px 7px),color-mix(in srgb,var(--product-color) 19%,white)}
+.season-mode .task-row.is-timeframe-locked .resize-handle{display:none}

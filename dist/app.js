@@ -43,6 +43,7 @@ function workingWeekGroups(slots){
 function workingRange(start,end,slots=workingOffsets()){return TrackerSyncCore.workingRange(start,end,slots);}
 function moveDates(list,origins,delta){return isSprint?TrackerSyncCore.moveWorkingTaskDates(list,origins,delta,workingOffsets()):TrackerSyncCore.moveTaskDates(list,origins,delta,lastSlot);}
 
+function timeframeLocked(t){return !isSprint&&t?.timeframeLocked===true;}
 function isChildTask(t){return isSprint&&!!t?.parentStoryId}
 function parentStory(t,list=tasks){return isChildTask(t)?list.find(story=>story.id===t.parentStoryId&&!isChildTask(story)):null;}
 function childTasks(story,list=tasks){return isSprint&&story&&!isChildTask(story)?list.filter(t=>t.parentStoryId===story.id):[];}
@@ -55,6 +56,7 @@ function validTask(t){return t&&typeof t.name==='string'&&typeof t.product==='st
 function cleanTask(t){
   const seen=new Set(),task={...t,id:typeof t.id==='string'&&t.id?t.id:crypto.randomUUID(),year,assignments:t.assignments.filter(a=>a&&team.some(p=>p.id===a.id)&&Number.isFinite(a.pct)&&a.pct>=0&&a.pct<=100&&!seen.has(a.id)&&seen.add(a.id))};
   if(isSprint)task.sprintStart=canonicalSprintStart(task.sprintStart);
+  if(isSprint||typeof task.timeframeLocked!=='boolean')delete task.timeframeLocked;
   if(!isSprint||isChildTask(task)||!TrackerSyncCore.storyTypes.includes(task.storyType))delete task.storyType;
   if(isSprint&&Object.hasOwn(task,'leader')&&!task.assignments.some(a=>a.id===task.leader))task.leader='';
   return task;
@@ -287,7 +289,7 @@ function renderTimeline(){
 }
 function renderRows(){
   tasks=groupTasks(tasks);
-  $('taskRows').innerHTML=tasks.map(t=>`<div class="task-row ${t.id===activeTaskId?'is-active':''}" data-task-id="${esc(t.id)}"><div class="task-info"><button class="task-reorder" aria-label="Изменить порядок задачи ${esc(t.name||'Без названия')}" title="Перетащить в пределах продукта · Alt + ↑/↓">⠿</button><input class="task-name" data-field="name" aria-label="Название задачи" maxlength="120" value="${esc(t.name)}"><div class="product-line">${isSprint?'':`<span class="product-dot"></span><input data-field="product" aria-label="Продукт" placeholder="Продукт" maxlength="80" value="${esc(t.product)}">`}<span class="unassigned-label" hidden>Не назначено</span></div>${isSprint&&!isChildTask(t)?'<button type="button" class="story-focus-button" data-story-focus aria-pressed="false" aria-label="Фокус на стори" title="Фокус на стори"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/></svg></button>':''}${isSprint&&!isChildTask(t)?`<select class="story-type-select" data-story-type aria-label="Тип стори">${storyTypeOptions.map(([code,label,title])=>`<option value="${code}" title="${title}">${label}</option>`).join('')}</select>`:''}<button class="task-priority-button" data-task-priority aria-label="Выбрать приоритет задачи ${esc(t.name||'Без названия')}" aria-haspopup="menu" aria-expanded="false" aria-controls="priorityPicker">—</button><button class="task-info-button" data-task-info aria-label="Информация о задаче: ${esc(t.name||'Без названия')}" title="Информация о задаче">ⓘ</button><button class="delete-task" data-delete aria-label="Удалить задачу ${esc(t.name||'Без названия')}" title="Удалить задачу">×</button></div><div class="track"><div class="grid">${gridMarkup()}</div><div class="task-bar" tabindex="0" role="slider" aria-label="Положение задачи ${esc(t.name||'Без названия')}"><div class="resize-handle left" data-edge="left"></div><div class="bar-content">${isSprint?'<span class="bar-text"><strong class="bar-name"></strong><small class="bar-leader" hidden></small></span>':'<strong class="bar-name"></strong>'}<span class="bar-unassigned" hidden title="Исполнитель не назначен" aria-label="Исполнитель не назначен">!</span><span class="bar-duration"></span></div><div class="resize-handle right" data-edge="right"></div></div><div class="empty-plan" hidden>В другом периоде</div></div></div>`).join('');
+  $('taskRows').innerHTML=tasks.map(t=>`<div class="task-row ${t.id===activeTaskId?'is-active':''}" data-task-id="${esc(t.id)}"><div class="task-info"><button class="task-reorder" aria-label="Изменить порядок задачи ${esc(t.name||'Без названия')}" title="Перетащить в пределах продукта · Alt + ↑/↓">⠿</button><input class="task-name" data-field="name" aria-label="Название задачи" maxlength="120" value="${esc(t.name)}"><div class="product-line">${isSprint?'':`<span class="product-dot"></span><input data-field="product" aria-label="Продукт" placeholder="Продукт" maxlength="80" value="${esc(t.product)}">`}<span class="unassigned-label" hidden>Не назначено</span></div>${isSprint&&!isChildTask(t)?'<button type="button" class="story-focus-button" data-story-focus aria-pressed="false" aria-label="Фокус на стори" title="Фокус на стори"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/></svg></button>':''}${isSprint&&!isChildTask(t)?`<select class="story-type-select" data-story-type aria-label="Тип стори">${storyTypeOptions.map(([code,label,title])=>`<option value="${code}" title="${title}">${label}</option>`).join('')}</select>`:''}${!isSprint?'<button type="button" class="timeframe-lock-button" data-timeframe-lock aria-pressed="false" aria-label="Зафиксировать сроки"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="3.5" y="7" width="9" height="7" rx="1.5"/><path class="timeframe-shackle" d="M5.5 7V5a2.5 2.5 0 0 1 5 0"/><path d="M8 10v1.5"/></svg></button>':''}<button class="task-priority-button" data-task-priority aria-label="Выбрать приоритет задачи ${esc(t.name||'Без названия')}" aria-haspopup="menu" aria-expanded="false" aria-controls="priorityPicker">—</button><button class="task-info-button" data-task-info aria-label="Информация о задаче: ${esc(t.name||'Без названия')}" title="Информация о задаче">ⓘ</button><button class="delete-task" data-delete aria-label="Удалить задачу ${esc(t.name||'Без названия')}" title="Удалить задачу">×</button></div><div class="track"><div class="grid">${gridMarkup()}</div><div class="task-bar" tabindex="0" role="slider" aria-label="Положение задачи ${esc(t.name||'Без названия')}"><div class="resize-handle left" data-edge="left"></div><div class="bar-content">${isSprint?'<span class="bar-text"><strong class="bar-name"></strong><small class="bar-leader" hidden></small></span>':'<strong class="bar-name"></strong>'}<span class="bar-unassigned" hidden title="Исполнитель не назначен" aria-label="Исполнитель не назначен">!</span><span class="bar-duration"></span></div><div class="resize-handle right" data-edge="right"></div></div><div class="empty-plan" hidden>В другом периоде</div></div></div>`).join('');
   $('emptyTasks').hidden=tasks.length>0;
 
 }
@@ -408,6 +410,19 @@ function renderDerived(){
     row.classList.toggle('is-child-task',isChildTask(t));
     row.classList.toggle('is-last-child-task',isChildTask(t)&&lastVisibleChildren.get(t.parentStoryId)===t.id);
     row.classList.toggle('has-child-tasks',childTasks(t).length>0);
+    const lockButton=row.querySelector('[data-timeframe-lock]');
+    if(lockButton){
+      const locked=timeframeLocked(t);
+      row.classList.toggle('is-timeframe-locked',locked);
+      lockButton.setAttribute('aria-pressed',String(locked));
+      lockButton.title=locked?'Разблокировать сроки':'Зафиксировать сроки';
+      lockButton.setAttribute('aria-label',lockButton.title+': '+(t.name||'Без названия'));
+      lockButton.querySelector('.timeframe-shackle').setAttribute('d',locked?'M5.5 7V5a2.5 2.5 0 0 1 5 0v2':'M5.5 7V5a2.5 2.5 0 0 1 5 0');
+      lockButton.hidden=!locked&&t.id!==activeTaskId;
+      const bar=row.querySelector('.task-bar');
+      bar.setAttribute('aria-readonly',String(locked));
+      for(const handle of bar.querySelectorAll('[data-edge]'))handle.hidden=locked;
+    }
     const focusButton=row.querySelector('[data-story-focus]');
     if(focusButton){
       const active=focusedStoryId===t.id;focusButton.setAttribute('aria-pressed',String(active));
@@ -437,7 +452,8 @@ function renderDerived(){
       bar.classList.toggle('has-leader',!!leader);
     }
     bar.setAttribute('aria-label',`Положение задачи ${t.name||'Без названия'}${leader?' — '+(isChildTask(t)?'исполнитель: ':'лидер: ')+leader.first:''}${unassigned?' — исполнитель не назначен':''}${weekendOnly?' — только выходные, перенесите на рабочий день':''}`);
-    bar.title=weekendOnly?'Сторя была запланирована только на выходные. Перенесите её на рабочий день.':unassigned?'Исполнитель не назначен':leader?(isChildTask(t)?'Исполнитель: ':'Лидер: ')+leader.first:'';
+    if(timeframeLocked(t))bar.setAttribute('aria-label',bar.getAttribute('aria-label')+' — сроки зафиксированы');
+    bar.title=timeframeLocked(t)?'Сроки зафиксированы — нажмите замок слева для изменения':weekendOnly?'Сторя была запланирована только на выходные. Перенесите её на рабочий день.':unassigned?'Исполнитель не назначен':leader?(isChildTask(t)?'Исполнитель: ':'Лидер: ')+leader.first:'';
     bar.setAttribute('aria-valuemin','1');bar.setAttribute('aria-valuemax',String(isSprint?visibleSprints:totalSlots));bar.setAttribute('aria-valuenow',isSprint?projected.start+1:t.start+1);bar.setAttribute('aria-valuetext',isSprint?(weekendOnly?'Только выходные':`${sprintText(slots[projected.start])} — ${sprintText(slots[projected.end])}`):`Спринты ${t.start+1}–${t.end+1}`);
     const priority=TrackerSyncCore.priorityKey(t),priorityButton=row.querySelector('[data-task-priority]');
     priorityButton.textContent=priority||'—';priorityButton.dataset.priority=priority;
@@ -487,7 +503,7 @@ $('clearTaskSelection').onclick=()=>{selectedTaskIds.clear();selectionAnchor=act
 // Modifiers select rows without starting a resize, reorder, or text selection.
 let selectionClickId=null;
 $('taskRows').addEventListener('pointerdown',e=>{
-  const row=e.target.closest('[data-task-id]');if(!row||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority],[data-story-focus],[data-story-type]'))return;
+  const row=e.target.closest('[data-task-id]');if(!row||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority],[data-story-focus],[data-story-type],[data-timeframe-lock]'))return;
   if(e.target.matches('input')&&document.activeElement===e.target)return;
   selectForMove(row.dataset.taskId,e);
   if(e.shiftKey||e.ctrlKey||e.metaKey){
@@ -513,8 +529,14 @@ function deleteTask(id){
   $('personPicker').hidden=true;renderRows();renderAllocations();persist();
 }
 $('addTask').onclick=addTask;$('emptyTasks').onclick=()=>isSprint?openStoryEditor():addTask();
-$('taskRows').addEventListener('click',e=>{const row=e.target.closest('[data-task-id]');if(!row)return;if(e.target.closest('[data-task-info],[data-task-priority],[data-story-focus],[data-story-type]'))return;if(e.target.closest('[data-delete]')){deleteTask(row.dataset.taskId);return;}selectTask(row.dataset.taskId)});
-$('taskRows').addEventListener('focusin',e=>{if(e.target.closest('[data-task-info],[data-task-priority],[data-story-focus],[data-story-type]'))return;const row=e.target.closest('[data-task-id]');if(row)selectTask(row.dataset.taskId)});
+$('taskRows').addEventListener('click',e=>{const row=e.target.closest('[data-task-id]');if(!row)return;if(e.target.closest('[data-task-info],[data-task-priority],[data-story-focus],[data-story-type],[data-timeframe-lock]'))return;if(e.target.closest('[data-delete]')){deleteTask(row.dataset.taskId);return;}selectTask(row.dataset.taskId)});
+$('taskRows').addEventListener('focusin',e=>{if(e.target.closest('[data-task-info],[data-task-priority],[data-story-focus],[data-story-type],[data-timeframe-lock]'))return;const row=e.target.closest('[data-task-id]');if(row)selectTask(row.dataset.taskId)});
+$('taskRows').addEventListener('click',e=>{
+  const button=e.target.closest('[data-timeframe-lock]');if(isSprint||!button)return;
+  const task=tasks.find(t=>t.id===button.closest('[data-task-id]')?.dataset.taskId);if(!task)return;
+  cloud?.endAction();task.timeframeLocked=!timeframeLocked(task);activeTaskId=task.id;
+  renderAllocations();persist();cloud?.endAction();
+});
 $('taskRows').addEventListener('input',e=>{const field=e.target.dataset.field;if(!field)return;const t=tasks.find(t=>t.id===e.target.closest('[data-task-id]').dataset.taskId);t[field]=e.target.value;save()});
 $('taskRows').addEventListener('focusout',e=>{if(e.target.dataset.field==='product')setTimeout(()=>renderDerived(),0);});
 $('taskRows').addEventListener('change',e=>{
@@ -617,7 +639,7 @@ function finishRowDrag(commit=false){
 }
 $('taskRows').addEventListener('pointerdown',e=>{
   const info=e.target.closest('.task-info');
-  if(!info||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority],[data-story-focus],[data-story-type],[data-field="product"]'))return;
+  if(!info||e.button!==0||e.target.closest('[data-delete],[data-task-info],[data-task-priority],[data-story-focus],[data-story-type],[data-timeframe-lock],[data-field="product"]'))return;
   // A focused title keeps normal text editing and selection.
   const input=e.target.closest('.task-name');if(input&&document.activeElement===input)return;
   const row=info.closest('[data-task-id]');selectTask(row.dataset.taskId);
@@ -652,10 +674,11 @@ $('taskRows').addEventListener('keydown',e=>{
 $('taskRows').addEventListener('pointerdown',e=>{
   const bar=e.target.closest('.task-bar');if(!bar||e.button!==0)return;
   const t=tasks.find(t=>t.id===bar.closest('[data-task-id]').dataset.taskId);selectTask(t.id);
+  if(timeframeLocked(t))return;
   const edge=e.target.closest('[data-edge]')?.dataset.edge;
   const ids=edge?new Set([t.id]):selectedTaskIds.has(t.id)?selectedTaskIds:new Set([t.id]);
   cloud?.endAction();
-  drag={id:t.id,x:e.clientX,start:t.start,end:t.end,edge,origins:tasks.filter(t=>ids.has(t.id)).map(({id,start,end})=>({id,start,end})),width:bar.closest('.track').getBoundingClientRect().width,bar,pointerId:e.pointerId};
+  drag={id:t.id,x:e.clientX,start:t.start,end:t.end,edge,origins:tasks.filter(t=>ids.has(t.id)&&!timeframeLocked(t)).map(({id,start,end})=>({id,start,end})),width:bar.closest('.track').getBoundingClientRect().width,bar,pointerId:e.pointerId};
   bar.focus();bar.setPointerCapture(e.pointerId);e.preventDefault();
 });
 $('taskRows').addEventListener('pointermove',e=>{
@@ -685,10 +708,12 @@ $('taskRows').addEventListener('keydown',e=>{
   if(!e.target.closest('.task-bar')||e.altKey||e.ctrlKey||e.metaKey||!['ArrowLeft','ArrowRight'].includes(e.key))return;
   e.preventDefault();
   const id=e.target.closest('[data-task-id]').dataset.taskId;
+  if(timeframeLocked(tasks.find(t=>t.id===id)))return;
   const ids=selectedTaskIds.has(id)?selectedTaskIds:new Set([id]);
   cloud?.endAction();
-  tasks=moveDates(tasks,tasks.filter(t=>ids.has(t.id)),e.key==='ArrowLeft'?-1:1);save();cloud?.endAction();
+  tasks=moveDates(tasks,tasks.filter(t=>ids.has(t.id)&&!timeframeLocked(t)),e.key==='ArrowLeft'?-1:1);save();cloud?.endAction();
 });
+if(!isSprint)document.querySelector('main').classList.add('season-mode');
 if(isSprint){
   document.querySelector('main').classList.add('sprint-mode');
   $('sprintDates').hidden=false;$('prev').setAttribute('aria-label','Предыдущий спринт');$('next').setAttribute('aria-label','Следующий спринт');

@@ -27,3 +27,15 @@ test('One group move creates one undo entry that restores every task',()=>{
  for(const op of history.peek().changes)applyOperation(next,op);
  assert.deepEqual([...next.values()].map(t=>[t.payload.start,t.payload.end]),tasks.map(t=>[t.start,t.end]));
 });
+test('Season date locks roundtrip and exclude locked tasks from group moves and stale date operations',()=>{
+ const tasks=sample();tasks[0].timeframeLocked=true;tasks[1].timeframeLocked=false;
+ const entities=toEntities({tasks}),core=require('../dist/sync-core.js');
+ assert.equal(core.toPlan(entities).tasks.find(t=>t.id==='a').timeframeLocked,true);
+ assert.equal(core.toPlan(entities).tasks.find(t=>t.id==='b').timeframeLocked,false);
+ const moved=moveTaskDates(tasks,tasks,2);
+ assert.deepEqual(moved.map(t=>[t.start,t.end]),[[1,3],[7,7],[12,15]]);
+ applyOperation(entities,{id:'t:a',kind:'task',action:'patch',patches:[{path:['start'],value:2},{path:['end'],value:4},{path:['name'],value:'Still editable'}]});
+ assert.equal(entities.get('t:a').payload.start,1);
+ assert.equal(entities.get('t:a').payload.name,'Still editable');
+ assert.equal(toEntities({tasks:[{...tasks[0],sprintStart:'2026-12-14'}]}).get('t:a').payload.timeframeLocked,undefined);
+});
