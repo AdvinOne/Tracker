@@ -47,7 +47,7 @@ function timeframeLocked(t){return !isSprint&&t?.timeframeLocked===true;}
 function isChildTask(t){return isSprint&&!!t?.parentStoryId}
 function parentStory(t,list=tasks){return isChildTask(t)?list.find(story=>story.id===t.parentStoryId&&!isChildTask(story)):null;}
 function childTasks(story,list=tasks){return isSprint&&story&&!isChildTask(story)?list.filter(t=>t.parentStoryId===story.id):[];}
-function groupTasks(list){return (isSprint?TrackerSyncCore.groupEpicTasks:TrackerSyncCore.groupProductTasks)(list)}
+function groupTasks(list){return (isSprint?TrackerSyncCore.groupEpicTasks:TrackerSyncCore.groupProductTasks)(projectCatalogLinks(list))}
 
 let hadLocalPlan=false,hadCloudCache=false,hasPreCloudBackup=false;
 try{if(!isSprint){hadLocalPlan=!!(localStorage.getItem(key)||localStorage.getItem('rhythm-task-v1'));hadCloudCache=!!localStorage.getItem('rhythm-cloud-'+TRACKER_CLOUD.boardId)}}catch{}
@@ -62,11 +62,39 @@ function cleanTask(t){
   return task;
 }
 let tasks=[],otherSprintTasks=[],trash=[],activeTaskId=null,sprintAssignmentTaskId=null;
+const sharedCatalogEnabled=!!(window.TrackerBacklogCore&&window.SharedTracker);
+let catalogPlan={products:[],epics:[]},catalogCloud=null,catalogStatus='loading',planStatus='loading';
+function catalogProduct(id){return catalogPlan.products.find(p=>p.id===id);}
+function catalogEpic(id){return catalogPlan.epics.find(e=>e.id===id);}
+function linkedEpic(t){return catalogEpic(t?.catalogEpicId);}
+function taskDisplayName(t){return (!isSprint&&linkedEpic(t)?.name)||t?.name||'';}
+function catalogItemForInfo(key,kind){
+  if(kind==='task')return isSprint?null:linkedEpic(tasks.find(t=>t.id===key));
+  if(kind==='product')return catalogProduct(key);
+  const pair=parseEpicKey(key);return pair?catalogEpic(pair[1]):null;
+}
+function writeCatalog(item,field,value){
+  if(!item||item[field]===value)return;
+  if(item.deleted){showUndoNotice('Эпик или продукт архивирован.');return;}
+  item[field]=value;
+  if(catalogCloud?.ready){catalogCloud.actionKey='catalog:'+item.id+':'+field;catalogCloud.capture(catalogPlan);}
+}
+function renameCatalog(item,name){
+  if(item?.deleted)return 'Эпик или продукт архивирован.';
+  if(!item||!name||name.length>(item.productId?120:80))return 'Укажите корректное название.';
+  const peers=item.productId?catalogPlan.epics.filter(e=>e.productId===item.productId):catalogPlan.products;
+  if(peers.some(e=>e.id!==item.id&&!e.deleted&&labelMatches(e.name,name)))return 'Такое название уже существует.';
+  catalogCloud?.endAction();writeCatalog(item,'name',name);catalogCloud?.endAction();renderDerived();return null;
+}
+function projectCatalogLinks(list){
+  for(const t of list){const e=linkedEpic(t);if(e)t.catalogProductId=e.productId;else delete t.catalogProductId;}
+  return list;
+}
 function allTasks(){return isSprint?[...otherSprintTasks,...tasks]:tasks}
 function setPeriodTasks(list){
   if(isSprint){
     const stories=new Map(list.filter(t=>!isChildTask(t)).map(t=>[t.id,t]));
-    for(const task of list){const parent=stories.get(task.parentStoryId);if(parent)Object.assign(task,{product:parent.product,epic:parent.epic,sprintStart:parent.sprintStart});}
+    for(const task of list){const parent=stories.get(task.parentStoryId);if(parent)Object.assign(task,{product:parent.product,epic:parent.epic,sprintStart:parent.sprintStart,catalogEpicId:parent.catalogEpicId});}
     tasks=list.filter(t=>t.sprintStart===sprintStart);otherSprintTasks=list.filter(t=>t.sprintStart!==sprintStart);
   }
   else tasks=list;
@@ -134,14 +162,16 @@ function loadTone(pct){
   return `--load-bg:hsl(44 ${Math.round(t*95)}% ${100-t*10}%);--load-border:hsl(44 ${Math.round(t*65)}% ${92-t*14}%);--load-fill:hsl(44 ${Math.round(12+t*65)}% ${73-t*18}%);--load-text:${t>0.3?'#8b681b':'#53604f'}`;
 }
 
-function productKey(t){return t.product.trim()}
-function productLabel(key){return isSprint?(productDetails.get(key)?.name||key):key}
+function productKey(t){return linkedEpic(t)?.productId||t.product.trim()}
+function epicKeyFor(t){return linkedEpic(t)?.id||(t.epic||'').trim()}
+function productLabel(key){return catalogProduct(key)?.name||(isSprint?(productDetails.get(key)?.name||key):key)}
 function epicKey(product,epic){return JSON.stringify([product,epic]);}
 function parseEpicKey(key){try{const pair=JSON.parse(key);return Array.isArray(pair)&&pair.length===2&&pair.every(v=>typeof v==='string'&&v)?pair:null;}catch{return null;}}
-function epicLabel(product,epic){return epicDetails.get(epicKey(product,epic))?.name||epic;}
+function epicLabel(product,epic){return catalogEpic(epic)?.name||epicDetails.get(epicKey(product,epic))?.name||epic;}
 
-function sameTaskGroup(a,b){return !!a&&!!b&&productKey(a)===productKey(b)&&(!isSprint||(a.epic.trim()===b.epic.trim()&&(a.parentStoryId||'')===(b.parentStoryId||'')))}
+function sameTaskGroup(a,b){return !!a&&!!b&&productKey(a)===productKey(b)&&(!isSprint||(epicKeyFor(a)===epicKeyFor(b)&&(a.parentStoryId||'')===(b.parentStoryId||'')))}
 function productColor(name){
+  if(catalogProduct(name))return catalogProduct(name).color;
   if(!productColors.has(name)){
     const palette=['#739653','#638bb8','#a578b4','#c79846','#57a49a','#c57e80','#8d8fab'];
     productColors.set(name,palette[productColors.size%palette.length]);
@@ -165,7 +195,7 @@ function setEpicCollapsed(key,collapsed){
   if(collapsed)collapsedEpics.add(id);else collapsedEpics.delete(id);
   try{localStorage.setItem(collapsedEpicsKey,JSON.stringify([...collapsedEpics]))}catch{}
 }
-function displayedTask(t){return visibleTask(t)&&(!isSprint||!!focusedStoryId||!epicCollapsed(epicKey(productKey(t),t.epic.trim())));}
+function displayedTask(t){return visibleTask(t)&&(!isSprint||!!focusedStoryId||!epicCollapsed(epicKey(productKey(t),epicKeyFor(t))));}
 function resetStoryFocus(){
   if(!focusedStoryId)return;
   focusedStoryId=null;activeTaskId=preFocusActiveTaskId;preFocusActiveTaskId=null;
@@ -233,7 +263,7 @@ $('productFilters').addEventListener('click',e=>{
 });
 $('productFilters').addEventListener('input',e=>{
   if(!e.target.matches('[data-product-color]')||!/^#[0-9a-f]{6}$/i.test(e.target.value))return;
-  productColors.set(e.target.dataset.productColor,e.target.value);
+  const catalogItem=catalogProduct(e.target.dataset.productColor);if(catalogItem)writeCatalog(catalogItem,'color',e.target.value);else productColors.set(e.target.dataset.productColor,e.target.value);
   e.target.closest('.product-filter').style.setProperty('--product-color',e.target.value);
   renderDerived();persist();
 });
@@ -289,7 +319,7 @@ function renderTimeline(){
 }
 function renderRows(){
   tasks=groupTasks(tasks);
-  $('taskRows').innerHTML=tasks.map(t=>`<div class="task-row ${t.id===activeTaskId?'is-active':''}" data-task-id="${esc(t.id)}"><div class="task-info"><button class="task-reorder" aria-label="Изменить порядок задачи ${esc(t.name||'Без названия')}" title="Перетащить в пределах продукта · Alt + ↑/↓">⠿</button><input class="task-name" data-field="name" aria-label="Название задачи" maxlength="120" value="${esc(t.name)}"><div class="product-line">${isSprint?'':`<span class="product-dot"></span><input data-field="product" aria-label="Продукт" placeholder="Продукт" maxlength="80" value="${esc(t.product)}">`}<span class="unassigned-label" hidden>Не назначено</span></div>${isSprint&&!isChildTask(t)?'<button type="button" class="story-focus-button" data-story-focus aria-pressed="false" aria-label="Фокус на стори" title="Фокус на стори"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/></svg></button>':''}${isSprint&&!isChildTask(t)?`<select class="story-type-select" data-story-type aria-label="Тип стори">${storyTypeOptions.map(([code,label,title])=>`<option value="${code}" title="${title}">${label}</option>`).join('')}</select>`:''}${!isSprint?'<button type="button" class="timeframe-lock-button" data-timeframe-lock aria-pressed="false" aria-label="Зафиксировать сроки"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="3.5" y="7" width="9" height="7" rx="1.5"/><path class="timeframe-shackle" d="M5.5 7V5a2.5 2.5 0 0 1 5 0"/><path d="M8 10v1.5"/></svg></button>':''}<button class="task-priority-button" data-task-priority aria-label="Выбрать приоритет задачи ${esc(t.name||'Без названия')}" aria-haspopup="menu" aria-expanded="false" aria-controls="priorityPicker">—</button><button class="task-info-button" data-task-info aria-label="Информация о задаче: ${esc(t.name||'Без названия')}" title="Информация о задаче">ⓘ</button><button class="delete-task" data-delete aria-label="Удалить задачу ${esc(t.name||'Без названия')}" title="Удалить задачу">×</button></div><div class="track"><div class="grid">${gridMarkup()}</div><div class="task-bar" tabindex="0" role="slider" aria-label="Положение задачи ${esc(t.name||'Без названия')}"><div class="resize-handle left" data-edge="left"></div><div class="bar-content">${isSprint?'<span class="bar-text"><strong class="bar-name"></strong><small class="bar-leader" hidden></small></span>':'<strong class="bar-name"></strong>'}<span class="bar-unassigned" hidden title="Исполнитель не назначен" aria-label="Исполнитель не назначен">!</span><span class="bar-duration"></span></div><div class="resize-handle right" data-edge="right"></div></div><div class="empty-plan" hidden>В другом периоде</div></div></div>`).join('');
+  $('taskRows').innerHTML=tasks.map(t=>`<div class="task-row ${t.id===activeTaskId?'is-active':''}" data-task-id="${esc(t.id)}"><div class="task-info"><button class="task-reorder" aria-label="Изменить порядок задачи ${esc(taskDisplayName(t)||'Без названия')}" title="Перетащить в пределах продукта · Alt + ↑/↓">⠿</button><input class="task-name" data-field="name" aria-label="Название задачи" maxlength="120" value="${esc(taskDisplayName(t))}"><div class="product-line">${isSprint?'':`<span class="product-dot"></span><input data-field="product" aria-label="Продукт" placeholder="Продукт" maxlength="80" value="${esc(productLabel(productKey(t)))}" ${linkedEpic(t)?'readonly':''}>`}<span class="unassigned-label" hidden>Не назначено</span></div>${isSprint&&!isChildTask(t)?'<button type="button" class="story-focus-button" data-story-focus aria-pressed="false" aria-label="Фокус на стори" title="Фокус на стори"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/></svg></button>':''}${isSprint&&!isChildTask(t)?`<select class="story-type-select" data-story-type aria-label="Тип стори">${storyTypeOptions.map(([code,label,title])=>`<option value="${code}" title="${title}">${label}</option>`).join('')}</select>`:''}${!isSprint?'<button type="button" class="timeframe-lock-button" data-timeframe-lock aria-pressed="false" aria-label="Зафиксировать сроки"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="3.5" y="7" width="9" height="7" rx="1.5"/><path class="timeframe-shackle" d="M5.5 7V5a2.5 2.5 0 0 1 5 0"/><path d="M8 10v1.5"/></svg></button>':''}<button class="task-priority-button" data-task-priority aria-label="Выбрать приоритет задачи ${esc(taskDisplayName(t)||'Без названия')}" aria-haspopup="menu" aria-expanded="false" aria-controls="priorityPicker">—</button><button class="task-info-button" data-task-info aria-label="Информация о задаче: ${esc(taskDisplayName(t)||'Без названия')}" title="Информация о задаче">ⓘ</button><button class="delete-task" data-delete aria-label="Удалить задачу ${esc(taskDisplayName(t)||'Без названия')}" title="Удалить задачу">×</button></div><div class="track"><div class="grid">${gridMarkup()}</div><div class="task-bar" tabindex="0" role="slider" aria-label="Положение задачи ${esc(taskDisplayName(t)||'Без названия')}"><div class="resize-handle left" data-edge="left"></div><div class="bar-content">${isSprint?'<span class="bar-text"><strong class="bar-name"></strong><small class="bar-leader" hidden></small></span>':'<strong class="bar-name"></strong>'}<span class="bar-unassigned" hidden title="Исполнитель не назначен" aria-label="Исполнитель не назначен">!</span><span class="bar-duration"></span></div><div class="resize-handle right" data-edge="right"></div></div><div class="empty-plan" hidden>В другом периоде</div></div></div>`).join('');
   $('emptyTasks').hidden=tasks.length>0;
 
 }
@@ -316,7 +346,7 @@ function renderProductSummaries(){
     const first=rows.get(summary.firstTaskId);
     if(first&&first.previousElementSibling!==row)container.insertBefore(row,first);
     row.hidden=false;row.style.setProperty('--product-color',productColor(summary.product));
-    const label=summary.product||'Без продукта';
+    const label=productLabel(summary.product)||'Без продукта';
     row.querySelector('.product-summary-name').textContent=label;
     const info=row.querySelector('.product-info-button');info.dataset.productInfo=summary.product;
     info.setAttribute('aria-label',`Информация о продукте: ${label}`);info.title='Информация о продукте';
@@ -378,7 +408,7 @@ function renderSprintSummaries(){
   for(const task of visible){const product=productKey(task);if(!byProduct.has(product))byProduct.set(product,[]);byProduct.get(product).push(task);}
   for(const [product,list] of byProduct){
     const byEpic=new Map();
-    for(const task of list){const epic=task.epic.trim();if(!byEpic.has(epic))byEpic.set(epic,[]);byEpic.get(epic).push(task);}
+    for(const task of list){const epic=epicKeyFor(task);if(!byEpic.has(epic))byEpic.set(epic,[]);byEpic.get(epic).push(task);}
     let firstEpic=null;
     for(const [epic,sub] of byEpic){
       const row=header(epics,epicKey(product,epic),product,epicLabel(product,epic),sub,rows.get(sub[0].id),true);
@@ -389,7 +419,7 @@ function renderSprintSummaries(){
   for(const row of [...products.values(),...epics.values()])row.remove();
 }
 function renderDerived(){
-  renderProductSummaries();
+  projectCatalogLinks(tasks);renderProductSummaries();
   const sprintLoads=calculateSprintLoads(tasks,team);
   renderProductFilters();renderPriorityFilters();renderStoryTypeFilters();renderStoryFocus();renderSummary(sprintLoads);if(!isSprint)renderSprintIndicators(sprintLoads);
   const visibleIds=new Set(tasks.filter(displayedTask).map(t=>t.id));
@@ -405,6 +435,7 @@ function renderDerived(){
 
   for(const row of $('taskRows').children){
     const t=tasks.find(t=>t.id===row.dataset.taskId);if(!t)continue;
+    if(!isSprint){const name=row.querySelector('.task-name'),product=row.querySelector('[data-field=product]');if(document.activeElement!==name)name.value=taskDisplayName(t);if(product){product.readOnly=!!linkedEpic(t);if(document.activeElement!==product)product.value=productLabel(productKey(t));}}
     row.hidden=!displayedTask(t);row.style.setProperty('--product-color',productColor(productKey(t)));
     row.classList.toggle('is-active',t.id===activeTaskId);
     row.classList.toggle('is-child-task',isChildTask(t));
@@ -416,7 +447,7 @@ function renderDerived(){
       row.classList.toggle('is-timeframe-locked',locked);
       lockButton.setAttribute('aria-pressed',String(locked));
       lockButton.title=locked?'Разблокировать сроки':'Зафиксировать сроки';
-      lockButton.setAttribute('aria-label',lockButton.title+': '+(t.name||'Без названия'));
+      lockButton.setAttribute('aria-label',lockButton.title+': '+(taskDisplayName(t)||'Без названия'));
       lockButton.querySelector('.timeframe-shackle').setAttribute('d',locked?'M5.5 7V5a2.5 2.5 0 0 1 5 0v2':'M5.5 7V5a2.5 2.5 0 0 1 5 0');
       lockButton.hidden=!locked&&t.id!==activeTaskId;
       const bar=row.querySelector('.task-bar');
@@ -426,14 +457,14 @@ function renderDerived(){
     const focusButton=row.querySelector('[data-story-focus]');
     if(focusButton){
       const active=focusedStoryId===t.id;focusButton.setAttribute('aria-pressed',String(active));
-      focusButton.setAttribute('aria-label',(active?'Снять фокус со стори: ':'Фокус на стори: ')+(t.name||'Без названия'));
+      focusButton.setAttribute('aria-label',(active?'Снять фокус со стори: ':'Фокус на стори: ')+(taskDisplayName(t)||'Без названия'));
       focusButton.title=active?'Снять фокус':'Фокус на стори';
     }
     const typeSelect=row.querySelector('[data-story-type]');
     if(typeSelect){
       const type=TrackerSyncCore.storyTypeKey(t),title=storyTypeOptions.find(([code])=>code===type)[2];
       typeSelect.value=type;typeSelect.dataset.type=type;typeSelect.title=title;
-      typeSelect.setAttribute('aria-label',`Тип стори ${t.name||'Без названия'}: ${title}`);
+      typeSelect.setAttribute('aria-label',`Тип стори ${taskDisplayName(t)||'Без названия'}: ${title}`);
     }
     row.classList.toggle('is-multiselected',selectedTaskIds.size>1&&selectedTaskIds.has(t.id));
     const unassigned=t.assignments.length===0;
@@ -444,27 +475,27 @@ function renderDerived(){
     const from=isSprint?projected.start:Math.max(t.start,base)-base,to=isSprint?projected.end:Math.min(t.end,base+visibleSprints-1)-base;
     bar.hidden=from>to;row.querySelector('.empty-plan').hidden=from<=to;
     bar.style.left=`calc(${from/visibleSprints*100}% + 5px)`;bar.style.width=`calc(${(to-from+1)/visibleSprints*100}% - 10px)`;
-    bar.querySelector('.bar-name').textContent=t.name||'Без названия';bar.querySelector('.bar-duration').textContent=`${isSprint?projected.count:t.end-t.start+1} ${isSprint?'дн.':'спр.'}`;
+    bar.querySelector('.bar-name').textContent=taskDisplayName(t)||'Без названия';bar.querySelector('.bar-duration').textContent=`${isSprint?projected.count:t.end-t.start+1} ${isSprint?'дн.':'спр.'}`;
     const weekendOnly=isSprint&&projected.count===0;row.classList.toggle('is-weekend-only',weekendOnly);
     const leader=isSprint?person(isChildTask(t)?t.assignments[0]?.id:t.leader):null;
     if(isSprint){
       const label=bar.querySelector('.bar-leader');label.textContent=leader?.first||'';label.hidden=!leader;
       bar.classList.toggle('has-leader',!!leader);
     }
-    bar.setAttribute('aria-label',`Положение задачи ${t.name||'Без названия'}${leader?' — '+(isChildTask(t)?'исполнитель: ':'лидер: ')+leader.first:''}${unassigned?' — исполнитель не назначен':''}${weekendOnly?' — только выходные, перенесите на рабочий день':''}`);
+    bar.setAttribute('aria-label',`Положение задачи ${taskDisplayName(t)||'Без названия'}${leader?' — '+(isChildTask(t)?'исполнитель: ':'лидер: ')+leader.first:''}${unassigned?' — исполнитель не назначен':''}${weekendOnly?' — только выходные, перенесите на рабочий день':''}`);
     if(timeframeLocked(t))bar.setAttribute('aria-label',bar.getAttribute('aria-label')+' — сроки зафиксированы');
     bar.title=timeframeLocked(t)?'Сроки зафиксированы — нажмите замок слева для изменения':weekendOnly?'Сторя была запланирована только на выходные. Перенесите её на рабочий день.':unassigned?'Исполнитель не назначен':leader?(isChildTask(t)?'Исполнитель: ':'Лидер: ')+leader.first:'';
     bar.setAttribute('aria-valuemin','1');bar.setAttribute('aria-valuemax',String(isSprint?visibleSprints:totalSlots));bar.setAttribute('aria-valuenow',isSprint?projected.start+1:t.start+1);bar.setAttribute('aria-valuetext',isSprint?(weekendOnly?'Только выходные':`${sprintText(slots[projected.start])} — ${sprintText(slots[projected.end])}`):`Спринты ${t.start+1}–${t.end+1}`);
     const priority=TrackerSyncCore.priorityKey(t),priorityButton=row.querySelector('[data-task-priority]');
     priorityButton.textContent=priority||'—';priorityButton.dataset.priority=priority;
     const priorityName=TaskPriorityPicker.options.find(p=>p[0]===priority)[1];
-    priorityButton.setAttribute('aria-label',`Приоритет задачи ${t.name||'Без названия'}: ${priorityName}`);priorityButton.title=priorityName;
-    row.querySelector('[data-task-info]').setAttribute('aria-label',`Информация о задаче: ${t.name||'Без названия'}`);
-    row.querySelector('[data-delete]').setAttribute('aria-label',`Удалить задачу ${t.name||'Без названия'}`);
+    priorityButton.setAttribute('aria-label',`Приоритет задачи ${taskDisplayName(t)||'Без названия'}: ${priorityName}`);priorityButton.title=priorityName;
+    row.querySelector('[data-task-info]').setAttribute('aria-label',`Информация о задаче: ${taskDisplayName(t)||'Без названия'}`);
+    row.querySelector('[data-delete]').setAttribute('aria-label',`Удалить задачу ${taskDisplayName(t)||'Без названия'}`);
   }
   priorityPicker?.refresh();
   const assignedTask=allocationTask();
-  $('selectedTaskName').textContent=assignedTask?.name||'Без названия';
+  $('selectedTaskName').textContent=taskDisplayName(assignedTask)||'Без названия';
   if(isSprint){
     const select=$('taskLeader'),single=isChildTask(assignedTask);
     select.disabled=!assignedTask;
@@ -518,6 +549,7 @@ document.addEventListener('keydown',e=>{
 });
 function addTask(){
   if(isSprint){toggleSprintAddMenu();return;}
+  if(sharedCatalogEnabled&&catalogCloud?.ready){openStoryEditor();return;}
   const task={id:crypto.randomUUID(),year,position:Math.max(0,...tasks.map(t=>t.position||0))+1024,name:'Новая задача',product:currentTask()?.product||'',start:selected,end:selected,assignments:[]};
   hiddenProducts.delete(productKey(task));hiddenPriorities.delete(TrackerSyncCore.priorityKey(task));tasks.push(task);activeTaskId=task.id;renderRows();renderAllocations();persist();
   const row=[...$('taskRows').children].find(r=>r.dataset.taskId===task.id);row.scrollIntoView({block:'nearest',inline:'nearest'});const input=row.querySelector('.task-name');input.focus();input.select();
@@ -537,7 +569,7 @@ $('taskRows').addEventListener('click',e=>{
   cloud?.endAction();task.timeframeLocked=!timeframeLocked(task);activeTaskId=task.id;
   renderAllocations();persist();cloud?.endAction();
 });
-$('taskRows').addEventListener('input',e=>{const field=e.target.dataset.field;if(!field)return;const t=tasks.find(t=>t.id===e.target.closest('[data-task-id]').dataset.taskId);t[field]=e.target.value;save()});
+$('taskRows').addEventListener('input',e=>{const field=e.target.dataset.field;if(!field)return;const t=tasks.find(t=>t.id===e.target.closest('[data-task-id]').dataset.taskId);if(!isSprint&&linkedEpic(t))return;t[field]=e.target.value;save()});
 $('taskRows').addEventListener('focusout',e=>{if(e.target.dataset.field==='product')setTimeout(()=>renderDerived(),0);});
 $('taskRows').addEventListener('change',e=>{
   if(isSprint&&e.target.matches('[data-story-type]')){
@@ -545,6 +577,10 @@ $('taskRows').addEventListener('change',e=>{
     if(!task||isChildTask(task)||!TrackerSyncCore.storyTypes.includes(value)||TrackerSyncCore.storyTypeKey(task)===value)return;
     cloud?.endAction();task.storyType=value;hiddenStoryTypes.delete(value);
     ensureVisibleSelection();renderAllocations();persist();cloud?.endAction();return;
+  }
+  if(!isSprint&&e.target.dataset.field==='name'){
+    const task=tasks.find(t=>t.id===e.target.closest('[data-task-id]')?.dataset.taskId),item=linkedEpic(task);
+    if(item){const error=renameCatalog(item,e.target.value.trim());if(error)showUndoNotice(error);e.target.value=item.name;renderDerived();return;}
   }
   if(e.target.dataset.field!=='product')return;
   tasks=groupTasks(tasks);
@@ -865,13 +901,17 @@ const migrationKey='rhythm-imported-'+TRACKER_CLOUD.boardId;
 let canMigrate=false;
 try{canMigrate=!isSprint&&isLocalHost&&hasPreCloudBackup&&localPlanBeforeCloud.tasks.length>0&&localStorage.getItem(migrationKey)!=='true'}catch{}
 $('migrateLocalPlan').hidden=!canMigrate;
-function syncStatus(status){
+function syncStatus(status,source='plan'){
+  if(source==='catalog')catalogStatus=status;else planStatus=status;
+  if(sharedCatalogEnabled){
+    const states=[planStatus,catalogStatus];status=states.includes('offline')?'offline':states.includes('retrying')?'retrying':states.includes('saving')?'saving':states.includes('loading')?'loading':'saved';
+  }
   const labels={loading:'● Подключение…',saving:'● Сохраняется…',saved:'● Сохранено в общей базе',offline:'● Нет сети — изменения на устройстве',retrying:'● Нет связи с базой — повторяем'};
   $('saveState').textContent=labels[status]||labels.loading;
   $('saveState').dataset.status=status;
   $('saveState').hidden=status==='saved';
   productInfo.status(labels[status]||labels.loading);
-  if(cloud?.ready&&!cloud.undoing){document.querySelector('main').inert=false;openSharedDetails();}
+  if(cloud?.ready&&!cloud.undoing&&(!sharedCatalogEnabled||catalogCloud?.ready)){document.querySelector('main').inert=false;openSharedDetails();}
 
 }
 function applyCloudPlan(plan){
@@ -879,14 +919,14 @@ function applyCloudPlan(plan){
   cloudApplying=true;
   try{
     const oldIds=tasks.filter(visibleTask).map(t=>t.id).join('|');
-    setPeriodTasks(plan.tasks.filter(validTask).map(cleanTask));
+    setPeriodTasks(projectCatalogLinks(plan.tasks.filter(validTask).map(cleanTask)));
     trash=plan.trash.filter(x=>validTask(x.task)).map(x=>({...x,task:cleanTask(x.task)}));
     productColors=new Map(Object.entries(plan.productColors));
     productDetails=new Map(Object.entries(plan.productDetails||{}));
     if(isSprint)epicDetails=new Map(Object.entries(plan.epicDetails||{}));
     if(productInfo.kind==='task'&&productInfo.product!==null){
       const task=tasks.find(t=>t.id===productInfo.product);
-      if(task&&(!isChildTask(task)||parentStory(task))){productInfo.dialog.querySelector('h2').textContent=task.name||'Без названия';renderStoryInfo(task);}else productInfo.close();
+      if(task&&(!isChildTask(task)||parentStory(task))){productInfo.dialog.querySelector('h2').textContent=taskDisplayName(task)||'Без названия';renderStoryInfo(task);}else productInfo.close();
     }
     productInfo.refresh();
     ensureVisibleSelection();
@@ -895,7 +935,7 @@ function applyCloudPlan(plan){
     if(!hasRows||oldIds!==newIds)renderRows();
     else for(const row of $('taskRows').querySelectorAll('.task-row')){
       const task=tasks.find(t=>t.id===row.dataset.taskId);
-      for(const input of row.querySelectorAll('[data-field]'))if(document.activeElement!==input)input.value=task[input.dataset.field];
+      for(const input of row.querySelectorAll('[data-field]'))if(document.activeElement!==input)input.value=input.dataset.field==='name'?taskDisplayName(task):input.dataset.field==='product'?productLabel(productKey(task)):task[input.dataset.field];
     }
     const editingAllocation=$('allocations').contains(document.activeElement)||(isSprint&&document.activeElement===$('taskLeader'));
     if(!editingAllocation)renderAllocations();else renderDerived();
@@ -918,14 +958,24 @@ $('migrateLocalPlan').onclick=()=>{
 if(window.TRACKER_CLOUD&&window.SharedTracker){
   document.querySelector('main').inert=true;
   trackerAuthReady.then(()=>{
+    if(sharedCatalogEnabled){
+      catalogCloud=new SharedTracker({...TRACKER_CLOUD,scope:'backlog',entityTable:'tracker_backlog_entities',mutateRpc:'tracker_backlog_mutate',undoRpc:'tracker_backlog_undo',codec:TrackerBacklogCore},next=>{
+        catalogPlan=next;
+        for(const t of allTasks()){const item=linkedEpic(t);if(!item)continue;if(hiddenProducts.has(t.product.trim())){hiddenProducts.add(item.productId);hiddenProducts.delete(t.product.trim());}
+          if(isSprint&&collapsedEpics.has(JSON.stringify([t.sprintStart,epicKey(t.product.trim(),t.epic.trim())]))){collapsedEpics.add(JSON.stringify([t.sprintStart,epicKey(item.productId,item.id)]));}}
+        if(cloud?.ready&&!drag&&!rowDrag){projectCatalogLinks(allTasks());ensureVisibleSelection();renderAllocations();if(productInfo.dialog.open)productInfo.refresh();}
+        return true;
+      },status=>syncStatus(status,'catalog'));
+      catalogCloud.start();
+    }
     cloud=new SharedTracker(boardConfig,applyCloudPlan,syncStatus);
     cloud.start();
   });
-  window.addEventListener('tracker-auth-lost',()=>{cloud?.stop();document.querySelector('main').hidden=true;});
+  window.addEventListener('tracker-auth-lost',()=>{cloud?.stop();catalogCloud?.stop();document.querySelector('main').hidden=true;});
   $('logoutButton').onclick=async()=>{
     $('logoutButton').disabled=true;
     try{
-      if(cloud?.pending.length){await cloud.flush();if(cloud.pending.length)throw new Error('Дождитесь сохранения изменений перед выходом.');}
+      for(const tracker of [catalogCloud,cloud])if(tracker?.pending.length){await tracker.flush();if(tracker.pending.length)throw new Error('Дождитесь сохранения изменений перед выходом.');}
       await window.trackerSignOut();
     }catch(error){$('saveState').hidden=false;$('saveState').textContent=error.message;$('logoutButton').disabled=false;}
   };
@@ -942,7 +992,8 @@ async function undoLastAction(){
   if(!cloud||cloud.undoing||drag||rowDrag)return;
   document.querySelector('main').inert=true;
   try{
-    const result=await cloud.undo();
+    const target=catalogCloud?.history?.peek()&&(catalogCloud.history.peek()?.timestamp||0)>=(cloud.history?.peek()?.timestamp||0)?catalogCloud:cloud;
+    const result=await target.undo();
     const messages={undone:'Действие отменено',empty:'Нет действий для отмены',conflict:'Отмена пропущена: эти данные уже изменились',offline:'Не удалось отменить. Проверьте связь и попробуйте снова.'};
     if(messages[result])showUndoNotice(messages[result]);
   }finally{document.querySelector('main').inert=!cloud?.ready;}
@@ -953,18 +1004,19 @@ document.addEventListener('keydown',e=>{
   if(document.querySelector('main').hidden)return;
   e.preventDefault();undoLastAction();
 });
-for(const event of ['change','focusin','pointerdown'])document.addEventListener(event,()=>cloud?.endAction());
+for(const event of ['change','focusin','pointerdown'])document.addEventListener(event,()=>{cloud?.endAction();catalogCloud?.endAction();});
 
 const productInfo=new ProductInfo({
-  read:(name,kind)=>kind==='task'?tasks.find(t=>t.id===name)||{}:kind==='epic'?epicDetails.get(name)||{}:productDetails.get(name)||{},
+  read:(name,kind)=>catalogItemForInfo(name,kind)||(kind==='task'?tasks.find(t=>t.id===name)||{}:kind==='epic'?epicDetails.get(name)||{}:productDetails.get(name)||{}),
   write:(name,field,value,kind)=>{
+    const shared=catalogItemForInfo(name,kind);if(shared){writeCatalog(shared,field,value);return;}
     if(kind==='task'){const task=tasks.find(t=>t.id===name);if(!task)return;task[field]=value;}
     else if(kind==='epic')epicDetails.set(name,{...epicDetails.get(name),[field]:value});
     else productDetails.set(name,{...productDetails.get(name),[field]:value});
     persist();
   },
-  ...(isSprint?{readTitle:readInfoTitle,rename:renameInfo}:{}),
-  end:()=>cloud?.endAction(),
+  ...((isSprint||sharedCatalogEnabled)?{readTitle:readInfoTitle,rename:renameInfo}:{}),
+  end:()=>{cloud?.endAction();catalogCloud?.endAction();},
   closed:()=>{
     if(isSprint)setSprintAssignmentContext(null);
     if(!document.querySelector('main').hidden&&(new URLSearchParams(location.hash.slice(1)).has('task')||new URLSearchParams(location.hash.slice(1)).has('product')||new URLSearchParams(location.hash.slice(1)).has('epic'))){
@@ -1013,9 +1065,10 @@ window.addEventListener('tracker-auth-lost',()=>priorityPicker.close());
 const newCatalogValue='new',catalogPrefix='existing:';
 let editingStoryId=null;
 function catalogTasks(){return [...allTasks(),...trash.map(entry=>entry.task)]}
-function catalogProducts(){return [...new Set([...catalogTasks().map(productKey),...productColors.keys(),...productDetails.keys()].filter(Boolean))].sort((a,b)=>productLabel(a).localeCompare(productLabel(b),'ru'))}
+function catalogProducts(){if(sharedCatalogEnabled&&catalogCloud?.ready)return catalogPlan.products.filter(p=>!p.deleted||tasks.some(t=>t.id===editingStoryId&&linkedEpic(t)?.productId===p.id)).map(p=>p.id).sort((a,b)=>productLabel(a).localeCompare(productLabel(b),'ru'));return [...new Set([...catalogTasks().map(productKey),...productColors.keys(),...productDetails.keys()].filter(Boolean))].sort((a,b)=>productLabel(a).localeCompare(productLabel(b),'ru'))}
 function catalogEpics(product){
-  const fromTasks=catalogTasks().filter(t=>productKey(t)===product).map(t=>t.epic.trim());
+  if(sharedCatalogEnabled&&catalogCloud?.ready)return catalogPlan.epics.filter(e=>(!e.deleted||tasks.some(t=>t.id===editingStoryId&&t.catalogEpicId===e.id))&&e.productId===product).map(e=>e.id).sort((a,b)=>epicLabel(product,a).localeCompare(epicLabel(product,b),'ru'));
+  const fromTasks=catalogTasks().filter(t=>productKey(t)===product).map(t=>epicKeyFor(t));
   const fromDetails=[...epicDetails.keys()].map(parseEpicKey).filter(pair=>pair&&pair[0]===product).map(pair=>pair[1]);
   return [...new Set([...fromTasks,...fromDetails].filter(Boolean))].sort((a,b)=>epicLabel(product,a).localeCompare(epicLabel(product,b),'ru'))
 }
@@ -1039,7 +1092,7 @@ function resolveCatalog(select,newInput,choices,label){
   if(existing)return {key:existing};
   if(!name)return {key:''};
   // A renamed group's old key remains its stable identity. Reusing the old display name creates a distinct key.
-  const key=choices.some(k=>labelMatches(k,name))?'@'+crypto.randomUUID():name;
+  const key=sharedCatalogEnabled&&catalogCloud?.ready?crypto.randomUUID():choices.some(k=>labelMatches(k,name))?'@'+crypto.randomUUID():name;
   return {key,name};
 }
 function updateNewEpicInput(){
@@ -1054,13 +1107,13 @@ function updateStoryProduct(preferred){
   $('newStoryProductField').hidden=!create;$('newStoryProduct').required=create;populateStoryEpics(preferred);
 }
 function openStoryEditor(task=null){
-  if(!isSprint)return;
+  if(!isSprint&&!sharedCatalogEnabled)return;
   editingStoryId=task?.id??null;const current=currentTask(),context=task||parentStory(current)||current;
-  $('storyDialogHeading').textContent=task?'Редактировать сторю':'Новая сторя';
-  catalogSelect($('storyProduct'),catalogProducts(),context?.product.trim(),'＋ Новый продукт',productLabel);
-  $('newStoryProduct').value='';updateStoryProduct(context?.epic.trim());
+  $('storyDialogHeading').textContent=isSprint?(task?'Редактировать сторю':'Новая сторя'):(task?'Выбрать эпик':'Добавить эпик в сезон');
+  catalogSelect($('storyProduct'),catalogProducts(),context?productKey(context):undefined,'＋ Новый продукт',productLabel);
+  $('newStoryProduct').value='';updateStoryProduct(context?epicKeyFor(context):undefined);
   $('storyName').value=task?.name||'';$('storyError').hidden=true;
-  $('storyDialog').showModal();if($('newStoryProduct').required)$('newStoryProduct').focus();else $('storyName').focus();
+  $('storyDialog').showModal();if($('newStoryProduct').required)$('newStoryProduct').focus();else if(isSprint)$('storyName').focus();else $('storyEpic').focus();
 }
 let editingSprintTaskId=null;
 function closeSprintAddMenu(){const menu=$('sprintAddMenu');if(menu){menu.hidden=true;$('addTask').setAttribute('aria-expanded','false');}}
@@ -1077,7 +1130,7 @@ function openSprintTaskEditor(task=null){
   const parent=task?parentStory(task):parentStory(currentTask())||currentTask();
   $('sprintTaskHeading').textContent=task?'Редактировать задачу':'Новая задача';
   const list=$('parentStory');list.replaceChildren();
-  for(const story of stories){const option=document.createElement('option');option.value=story.id;option.textContent=productLabel(story.product)+' / '+epicLabel(story.product,story.epic)+' / '+story.name;list.append(option);}
+  for(const story of stories){const option=document.createElement('option');option.value=story.id;option.textContent=productLabel(productKey(story))+' / '+epicLabel(productKey(story),epicKeyFor(story))+' / '+story.name;list.append(option);}
   list.value=stories.some(t=>t.id===parent?.id)?parent.id:stories[0].id;
   $('sprintTaskName').value=task?.name||'';
   $('sprintTaskAssignee').innerHTML='<option value="">Не назначен</option>'+team.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.first+' '+p.last)+'</option>').join('');
@@ -1094,23 +1147,24 @@ function saveSprintTask(e){
   let task=editingSprintTaskId?tasks.find(t=>t.id===editingSprintTaskId&&isChildTask(t)):null;
   if(editingSprintTaskId&&!task)return fail('Задача больше недоступна.');
   cloud?.endAction();
-  const fields={name,parentStoryId:parent.id,product:parent.product,epic:parent.epic,sprintStart:parent.sprintStart,assignments:id?[{id,pct}]:[]};
+  const fields={name,parentStoryId:parent.id,product:parent.product,epic:parent.epic,sprintStart:parent.sprintStart,catalogEpicId:parent.catalogEpicId,assignments:id?[{id,pct}]:[]};
   if(task)Object.assign(task,fields);
   else{task={...fields,id:crypto.randomUUID(),year,position:Math.max(0,...tasks.map(t=>t.position||0))+1024,start:selected,end:selected};tasks.push(task);}
   if(focusedStoryId&&focusedStoryId!==parent.id)resetStoryFocus();
   activeTaskId=task.id;
-  if(!focusedStoryId){hiddenProducts.delete(productKey(parent));hiddenStoryTypes.delete(TrackerSyncCore.storyTypeKey(parent));hiddenPriorities.delete(TrackerSyncCore.priorityKey(task));setEpicCollapsed(epicKey(productKey(parent),parent.epic.trim()),false);}
+  if(!focusedStoryId){hiddenProducts.delete(productKey(parent));hiddenStoryTypes.delete(TrackerSyncCore.storyTypeKey(parent));hiddenPriorities.delete(TrackerSyncCore.priorityKey(task));setEpicCollapsed(epicKey(productKey(parent),epicKeyFor(parent)),false);}
   ensureVisibleSelection();closeSprintTaskEditor();renderRows();renderAllocations();persist();cloud?.endAction();
   if(productInfo.kind==='task'&&productInfo.product===task.id&&productInfo.dialog.open){productInfo.dialog.querySelector('h2').textContent=name;renderStoryInfo(task);productInfo.refresh();}
   else [...$('taskRows').querySelectorAll('.task-row')].find(row=>row.dataset.taskId===task.id)?.scrollIntoView?.({block:'nearest',inline:'nearest'});
 }
 function closeStoryEditor(){if($('storyDialog')?.open)$('storyDialog').close();}
 function renderStoryInfo(task){
+  if(!isSprint){const context=productInfo.dialog.querySelector('.season-catalog-context');if(context){context.hidden=!task;if(task)context.querySelector('b').textContent=productLabel(productKey(task));}return;}
   const meta=productInfo.dialog.querySelector('.story-info-context');if(!meta)return;
   meta.hidden=!task;
   if(task){
-    meta.querySelector('[data-story-product-label]').textContent=productLabel(task.product);
-    meta.querySelector('[data-story-epic-label]').textContent=epicLabel(task.product,task.epic);
+    meta.querySelector('[data-story-product-label]').textContent=productLabel(productKey(task));
+    meta.querySelector('[data-story-epic-label]').textContent=epicLabel(productKey(task),epicKeyFor(task));
     const parent=parentStory(task);
     meta.querySelector('[data-parent-story-context]').hidden=!parent;
     meta.querySelector('[data-parent-story-label]').textContent=parent?.name||'';
@@ -1124,19 +1178,21 @@ function setSprintAssignmentContext(task){
   renderAllocations();
 }
 function openTaskInfo(task,trigger){
-  renderStoryInfo(task);setSprintAssignmentContext(task);productInfo.open(task.id,trigger,{kind:'task',title:task.name||'Без названия'});
+  if(!isSprint&&sharedCatalogEnabled){const meta=productInfo.dialog.querySelector('.season-catalog-context');if(meta){meta.hidden=false;meta.querySelector('b').textContent=productLabel(productKey(task));}}
+  renderStoryInfo(task);setSprintAssignmentContext(task);productInfo.open(task.id,trigger,{kind:'task',title:taskDisplayName(task)||'Без названия'});
 }
-function openProductInfo(name,trigger){renderStoryInfo(null);setSprintAssignmentContext(null);productInfo.open(name,trigger,{title:productLabel(name)||'Без продукта'});}
+function openProductInfo(name,trigger){const meta=productInfo.dialog.querySelector('.season-catalog-context');if(meta)meta.hidden=true;renderStoryInfo(null);setSprintAssignmentContext(null);productInfo.open(name,trigger,{title:productLabel(name)||'Без продукта'});}
 function openEpicInfo(key,trigger){
   const pair=parseEpicKey(key);if(!pair)return;
   renderStoryInfo(null);setSprintAssignmentContext(null);productInfo.open(key,trigger,{kind:'epic',title:epicLabel(...pair)});
 }
 function readInfoTitle(key,kind){
-  if(kind==='task')return tasks.find(t=>t.id===key)?.name;
+  if(kind==='task')return taskDisplayName(tasks.find(t=>t.id===key));
   if(kind==='product')return productLabel(key);
   const pair=parseEpicKey(key);return pair?epicLabel(...pair):undefined;
 }
 function renameInfo(key,name,kind){
+  const shared=catalogItemForInfo(key,kind);if(shared)return renameCatalog(shared,name);
   if(!name||name.length>(kind==='product'?80:120))return 'Укажите корректное название.';
   if(kind==='task'){
     const task=tasks.find(t=>t.id===key);if(!task)return 'Эта сторя больше недоступна.';
@@ -1179,19 +1235,44 @@ if(isSprint){
   assignmentPanel.classList.add('sprint-info-assignments');assignmentPanel.hidden=true;
   meta.after(assignmentPanel);
   meta.querySelector('button').onclick=()=>{const task=tasks.find(t=>t.id===productInfo.product);if(task){if(isChildTask(task))openSprintTaskEditor(task);else openStoryEditor(task);}};
+}
+if(isSprint||sharedCatalogEnabled){
+  if(!isSprint){document.body.append($('storyDialogTemplate').content.cloneNode(true));const meta=document.createElement('div');meta.className='story-info-context season-catalog-context';meta.hidden=true;meta.innerHTML='<div><span>Продукт</span><b></b></div><button type=button class=sheet-button>Выбрать эпик</button>';productInfo.dialog.querySelector('.product-info-heading').after(meta);meta.querySelector('button').onclick=()=>{const task=tasks.find(t=>t.id===productInfo.product);if(task)openStoryEditor(task);};$('storyName').required=false;$('storyName').hidden=true;$('storyForm').querySelector('label[for=storyName]').hidden=true;}
   $('storyProduct').onchange=()=>{$('newStoryProduct').value='';updateStoryProduct();};
   $('newStoryProduct').addEventListener('change',()=>populateStoryEpics());
   $('storyEpic').onchange=()=>{updateNewEpicInput();if($('newStoryEpic').required)$('newStoryEpic').focus();};
   $('closeStoryDialog').onclick=closeStoryEditor;$('cancelStoryDialog').onclick=closeStoryEditor;
   $('storyDialog').addEventListener('close',()=>{editingStoryId=null;});
-  $('storyForm').onsubmit=e=>{
+  $('storyForm').onsubmit=async e=>{
     e.preventDefault();
     const productChoice=resolveCatalog($('storyProduct'),$('newStoryProduct'),catalogProducts(),productLabel),product=productChoice.key;
     const epicChoice=resolveCatalog($('storyEpic'),$('newStoryEpic'),catalogEpics(product),epic=>epicLabel(product,epic)),epic=epicChoice.key,name=$('storyName').value.trim();
     const fail=message=>{$('storyError').textContent=message;$('storyError').hidden=false;};
-    if(!product||product.length>80||(productChoice.name?.length||0)>80||!epic||epic.length>120||(epicChoice.name?.length||0)>120||!name||name.length>120){fail('Укажите продукт, эпик и название стори.');return;}
+    if(!product||product.length>80||(productChoice.name?.length||0)>80||!epic||epic.length>120||(epicChoice.name?.length||0)>120||(isSprint&&(!name||name.length>120))){fail(isSprint?'Укажите продукт, эпик и название стори.':'Укажите продукт и эпик.');return;}
     let task=editingStoryId?tasks.find(t=>t.id===editingStoryId):null;
-    if(editingStoryId&&!task){fail('Эта сторя больше недоступна.');return;}
+    if(editingStoryId&&!task){fail('Эта запись больше недоступна.');return;}
+    if(sharedCatalogEnabled&&catalogCloud?.ready){
+      const submit=e.currentTarget.querySelector('button[type=submit]');if(submit.disabled)return;
+      if(!isSprint&&tasks.some(t=>t.id!==task?.id&&t.catalogEpicId===epic)){fail('Этот эпик уже есть в сезоне.');return;}
+      submit.disabled=true;
+      try{
+        catalogCloud.endAction();
+        let p=catalogProduct(product),item=catalogEpic(epic);
+        if(!p){p={id:product,name:productChoice.name,color:['#739653','#638bb8','#a578b4','#c79846','#57a49a','#c57e80','#8d8fab'][catalogPlan.products.length%7],position:Math.max(0,...catalogPlan.products.map(x=>x.position||0))+1024,deleted:false};catalogPlan.products.push(p);}
+        if(!item){item={id:epic,productId:p.id,name:epicChoice.name,description:'',result:'',priority:'',effort:0,position:Math.max(0,...catalogPlan.epics.map(x=>x.position||0))+1024,deleted:false};catalogPlan.epics.push(item);}
+        if(!p.name||!item.name||((p.deleted||item.deleted)&&task?.catalogEpicId!==item.id)||item.productId!==p.id){fail('Эпик или продукт больше недоступен.');return;}
+        catalogCloud.capture(catalogPlan);catalogCloud.endAction();await catalogCloud.flush();
+        if(catalogCloud.pending.length){fail('Не удалось сохранить справочник. Повторите после подключения.');return;}
+        cloud?.endAction();
+        const fields={product:p.name,catalogEpicId:item.id,...(isSprint?{epic:item.name,name}:{name:item.name})};
+        if(task){Object.assign(task,fields);if(isSprint)for(const child of childTasks(task))Object.assign(child,{product:p.name,epic:item.name,catalogEpicId:item.id});}
+        else{task={id:crypto.randomUUID(),year,position:Math.max(0,...tasks.map(t=>t.position||0))+1024,start:selected,end:selected,assignments:[],...fields,...(isSprint?{sprintStart}: {})};resetStoryFocus();tasks.push(task);hiddenPriorities.delete('');hiddenStoryTypes.delete('');}
+        activeTaskId=task.id;hiddenProducts.delete(p.id);if(isSprint)setEpicCollapsed(epicKey(p.id,item.id),false);
+        projectCatalogLinks(tasks);ensureVisibleSelection();closeStoryEditor();renderRows();renderAllocations();persist();cloud?.endAction();
+        if(productInfo.dialog.open&&productInfo.kind==='task'&&productInfo.product===task.id){renderStoryInfo(task);productInfo.refresh();}
+      }catch(error){fail('Не удалось сохранить эпик. Повторите попытку.');}finally{submit.disabled=false;}
+      return;
+    }
     cloud?.endAction();
     if(productChoice.name&&productChoice.name!==product)productDetails.set(product,{...productDetails.get(product),name:productChoice.name});
     if(epicChoice.name&&epicChoice.name!==epic){const key=epicKey(product,epic);epicDetails.set(key,{...epicDetails.get(key),name:epicChoice.name});}
@@ -1211,9 +1292,9 @@ if(isSprint){
 for(const link of document.querySelectorAll('[data-plan-mode]'))link.addEventListener('click',async e=>{
   if(e.button!==0||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
   if(link.getAttribute('aria-current')==='page'){e.preventDefault();return;}
-  if(cloud?.pending?.length){
-    e.preventDefault();await cloud.flush();
-    if(cloud.pending.length){showUndoNotice('Дождитесь сохранения изменений перед переключением.');return;}
+  if(cloud?.pending?.length||catalogCloud?.pending?.length){
+    e.preventDefault();await catalogCloud?.flush();await cloud?.flush();
+    if(cloud?.pending.length||catalogCloud?.pending.length){showUndoNotice('Дождитесь сохранения изменений перед переключением.');return;}
     location.href=link.href;
   }
 });
@@ -1234,15 +1315,15 @@ function openSharedDetails(){
       if(isSprint){
         if(task.sprintStart!==sprintStart)switchSprintPeriod(task.sprintStart);
         if(focusedStoryId&&focusedStoryId!==(task.parentStoryId||task.id))toggleStoryFocus();
-        const key=epicKey(productKey(task),task.epic.trim());
+        const key=epicKey(productKey(task),epicKeyFor(task));
         if(epicCollapsed(key)){setEpicCollapsed(key,false);renderDerived();}
       }
       openTaskInfo(task,null);return;
     }
   }else if(kind==='epic'){
-    const pair=parseEpicKey(id);if(pair&&(epicDetails.has(id)||catalogEpics(pair[0]).includes(pair[1]))){openEpicInfo(id,null);return;}
-  }else if(allTasks().some(t=>productKey(t)===id)||productDetails.has(id)||productColors.has(id)){
-    openProductInfo(id,null);return;
+    const pair=parseEpicKey(id);if(pair){const old=allTasks().find(t=>t.product===pair[0]&&t.epic===pair[1]&&linkedEpic(t));if(old){openEpicInfo(epicKey(productKey(old),epicKeyFor(old)),null);return;}if(epicDetails.has(id)||catalogEpic(pair[1])||catalogEpics(pair[0]).includes(pair[1])){openEpicInfo(id,null);return;}}
+  }else if(allTasks().some(t=>productKey(t)===id||t.product===id)||catalogProduct(id)||productDetails.has(id)||productColors.has(id)){
+    const old=allTasks().find(t=>t.product===id&&linkedEpic(t));openProductInfo(old?productKey(old):id,null);return;
   }
   if(productInfo.dialog.open)productInfo.close();
   showUndoNotice('Объект по этой ссылке больше недоступен.');

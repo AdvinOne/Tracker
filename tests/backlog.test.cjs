@@ -53,7 +53,7 @@ test('Creating epics in existing or new products opens the familiar rich editor;
     q('#addBacklogEpic').click();assert.equal(q('#backlogProduct').value,'new');assert.equal(q('#newBacklogProductField').hidden,false);
     q('#newBacklogProduct').value='New product';q('#backlogEpicName').value='New epic';q('#backlogEpicPriority').value='S';q('[data-effort-context="draft"][data-effort="3"]').click();t.submit();
     let plan=t.last();assert.equal(plan.products.length,1);assert.equal(plan.epics.length,1);assert.equal(plan.epics[0].productId,plan.products[0].id);assert.equal(plan.epics[0].effort,3);
-    assert.equal(q('.product-info-dialog').open,true);assert.equal(qa('.rich-editor').length,1);
+    assert.equal(q('.product-info-dialog').open,true);assert.equal(qa('.rich-editor').length,2);
     assert.ok(q('[data-image-upload]'));const editor=q('.rich-editor'),image='4f3bd94f-4f60-4756-b865-c9af7ef82e6e/01234567-89ab-4cde-8fab-0123456789ab.webp';
     editor.innerHTML='<p><b>Feature</b></p><img data-tracker-image="'+image+'"><script>bad()</script>';editor.dispatchEvent(new t.w.Event('input',{bubbles:true}));
     plan=t.last();assert.ok(plan.epics[0].description.includes('data-tracker-image'));assert.ok(!plan.epics[0].description.includes('script'));assert.equal(plan.epics[0].priority,'S');

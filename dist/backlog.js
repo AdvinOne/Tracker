@@ -46,11 +46,11 @@
     meta.querySelector('[data-detail-effort]').innerHTML=effortDots(item.effort,'detail',item.id);
   }
   const info=new root.ProductInfo({
-    fields:[['description','Описание']],
+    fields:[['description','Описание'],['result','Результат']],
     read:id=>findEpic(id)||{},
-    write:(id,field,value)=>{const item=findEpic(id);if(!item||field!=='description')return;item.description=value;if(cloud)cloud.actionKey='backlog:'+id+':description';persist();},
+    write:(id,field,value)=>{const item=findEpic(id);if(!item||!['description','result'].includes(field))return;item[field]=value;if(cloud)cloud.actionKey='backlog:'+id+':'+field;persist();},
     readTitle:id=>findEpic(id)?.name,
-    rename:(id,name)=>{const item=findEpic(id);if(!item)return 'Эпик больше недоступен.';if(!name||name.length>120)return 'Укажите название эпика.';changeEpic(id,{name});return null;},
+    rename:(id,name)=>{const item=findEpic(id);if(!item)return 'Эпик больше недоступен.';if(!name||name.length>120)return 'Укажите название эпика.';if(plan.epics.some(e=>e.id!==id&&e.productId===item.productId&&!e.deleted&&e.name.trim().toLocaleLowerCase('ru')===name.trim().toLocaleLowerCase('ru')))return 'Эпик с таким названием уже существует.';changeEpic(id,{name});return null;},
     end:endAction,
     closed:()=>{detailId=null;if(location.hash){history.replaceState(null,'',location.pathname+location.search);routeHandled=null;}}
   });
@@ -60,7 +60,7 @@
   const remove=document.createElement('button');remove.type='button';remove.className='backlog-remove-epic';remove.textContent='Удалить эпик';info.dialog.querySelector('.product-info-footer').append(remove);
   remove.onclick=()=>{const item=findEpic(detailId);if(!item)return;endAction();item.deleted=true;persist();endAction();info.close();render();notice('Эпик удалён · Ctrl/⌘+Z — отменить');};
   meta.addEventListener('change',e=>{
-    if(e.target.matches('[data-detail-product]')&&liveProducts().some(p=>p.id===e.target.value))changeEpic(detailId,{productId:e.target.value},{reveal:true});
+    if(e.target.matches('[data-detail-product]')&&liveProducts().some(p=>p.id===e.target.value)){const item=findEpic(detailId),id=e.target.value;if(item&&plan.epics.some(other=>other.id!==item.id&&other.productId===id&&!other.deleted&&other.name.trim().toLocaleLowerCase('ru')===item.name.trim().toLocaleLowerCase('ru'))){notice('В продукте уже есть эпик с таким названием.');renderDetailMeta();return;}changeEpic(detailId,{productId:id},{reveal:true});}
     if(e.target.matches('[data-detail-priority]'))changeEpic(detailId,{priority:core.priority(e.target.value)});
   });
   function openInfo(id,trigger=null,edit=false){
@@ -124,6 +124,7 @@
       if(!product){product={id:crypto.randomUUID(),name,color:palette[liveProducts().length%palette.length],position:nextPosition(plan.products),deleted:false};plan.products.push(product);}
     }
     if(!product)return fail('Выберите продукт.');
+    if(plan.epics.some(e=>e.productId===product.id&&!e.deleted&&e.name.trim().toLocaleLowerCase('ru')===name.trim().toLocaleLowerCase('ru')))return fail('Эпик с таким названием уже существует.');
     const item={id:crypto.randomUUID(),productId:product.id,name,priority:core.priority($('backlogEpicPriority').value),effort:draftEffort,description:'',position:nextPosition(plan.epics),deleted:false};
     endAction();plan.epics.push(item);activeProduct=product.id;hiddenPriorities.delete(item.priority);rememberView();persist();endAction();closeCreate();render();
     openInfo(item.id,null,true);

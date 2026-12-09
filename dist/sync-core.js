@@ -8,6 +8,7 @@
     function taskEntity(task,index,deleted){
       const payload={name:task.name,product:task.product,start:task.start,end:task.end,position:task.position??index*1024,assignments:Object.fromEntries(task.assignments.map(a=>[a.id,a.pct]))};
       for(const field of ['description','result','epic','sprintStart','leader','parentStoryId'])if(typeof task[field]==='string')payload[field]=task[field];
+      if(!task.parentStoryId&&typeof task.catalogEpicId==='string'&&task.catalogEpicId)payload.catalogEpicId=task.catalogEpicId;
       if(!task.sprintStart&&typeof task.timeframeLocked==='boolean')payload.timeframeLocked=task.timeframeLocked;
       if(task.sprintStart&&!task.parentStoryId&&storyTypes.includes(task.storyType))payload.storyType=task.storyType;
       if(priorityCodes.includes(task.priority))payload.priority=task.priority;
@@ -86,6 +87,7 @@
       if(typeof p.name!=='string'||typeof p.product!=='string'||!Number.isInteger(p.start)||!Number.isInteger(p.end)||p.start<0||p.end<p.start||p.end>23||!p.assignments||typeof p.assignments!=='object')continue;
       const task={id:entity.id.slice(2),year:2027,name:p.name,product:p.product,start:p.start,end:p.end,position:p.position||0,assignments:Object.entries(p.assignments).filter(([id,pct])=>Number.isFinite(pct)&&pct>=0&&pct<=100).map(([id,pct])=>({id,pct}))};
       for(const field of ['description','result','epic','sprintStart','leader','parentStoryId'])if(typeof p[field]==='string')task[field]=p[field];
+      if(!p.parentStoryId&&typeof p.catalogEpicId==='string'&&p.catalogEpicId)task.catalogEpicId=p.catalogEpicId;
       if(!p.sprintStart&&typeof p.timeframeLocked==='boolean')task.timeframeLocked=p.timeframeLocked;
       if(p.sprintStart&&!p.parentStoryId&&storyTypes.includes(p.storyType))task.storyType=p.storyType;
       if(priorityCodes.includes(p.priority))task.priority=p.priority;
@@ -95,15 +97,16 @@
     trash.sort((a,b)=>a.deletedAt.localeCompare(b.deletedAt));
     return {tasks:groupProductTasks(tasks),trash,productColors,productDetails,...(Object.keys(epicDetails).length?{epicDetails}:{})};
   }
+  const productKey=t=>t.catalogProductId||t.product.trim(),epicKey=t=>t.catalogEpicId||(t.epic||'').trim();
   function groupProductTasks(tasks){
     const products=new Map();
-    for(const task of tasks){const key=task.product.trim();if(!products.has(key))products.set(key,[]);products.get(key).push(task);}
+    for(const task of tasks){const key=productKey(task);if(!products.has(key))products.set(key,[]);products.get(key).push(task);}
     return [...products.values()].flat();
   }
   function groupEpicTasks(tasks){
     const products=new Map();
     for(const task of tasks){
-      const product=task.product.trim(),epic=(task.epic||'').trim();
+      const product=productKey(task),epic=epicKey(task);
       if(!products.has(product))products.set(product,new Map());
       const epics=products.get(product);
       if(!epics.has(epic))epics.set(epic,[]);
@@ -117,7 +120,7 @@
   }
   function reorderProductTasks(tasks,sourceId,targetId,after=false,byEpic=false){
     const source=tasks.find(t=>t.id===sourceId),target=tasks.find(t=>t.id===targetId);
-    if(!source||!target||source===target||source.product.trim()!==target.product.trim()||(byEpic&&((source.epic||'').trim()!==(target.epic||'').trim()||(source.parentStoryId||'')!==(target.parentStoryId||''))))return tasks;
+    if(!source||!target||source===target||productKey(source)!==productKey(target)||(byEpic&&(epicKey(source)!==epicKey(target)||(source.parentStoryId||'')!==(target.parentStoryId||''))))return tasks;
     const grouped=(byEpic?groupEpicTasks:groupProductTasks)(tasks),reordered=grouped.filter(t=>t.id!==sourceId);
     reordered.splice(reordered.findIndex(t=>t.id===targetId)+(after?1:0),0,source);
     if(reordered.every((t,i)=>t===tasks[i]))return tasks;
@@ -127,7 +130,7 @@
   function summarizeProducts(tasks){
     const products=new Map();
     for(const task of tasks){
-      const product=task.product.trim(),summary=products.get(product);
+      const product=productKey(task),summary=products.get(product);
       if(summary){summary.start=Math.min(summary.start,task.start);summary.end=Math.max(summary.end,task.end);}
       else products.set(product,{product,start:task.start,end:task.end,firstTaskId:task.id});
     }

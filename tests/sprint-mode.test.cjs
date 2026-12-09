@@ -4,7 +4,7 @@ const seasonKey='rhythm-plan-2027-v2',sprintKey='rhythm-sprint-plan-v1',start='2
 const seasonPlan={tasks:[{id:'season',name:'Season task',product:'Same product',start:0,end:23,position:0,assignments:[{id:'sa',pct:80}]}],trash:[],activeTaskId:'season',productColors:{'Same product':'#ff0000'}};
 const story=(id,epic,a,b,date=start,product='Same product')=>({id,name:'Story '+id,product,epic,sprintStart:date,start:a,end:b,position:Number(id.replace(/\D/g,''))*1024,assignments:[{id:'sa',pct:60}],priority:'M'});
 const sprintPlan={tasks:[story('s1','Epic A',0,3),story('s2','Epic B',1,2),story('s3','Epic A',2,7),story('s4','Epic A',0,0,'2026-12-28'),story('s5','Other epic',1,4,start,'Other product')],trash:[],activeTaskId:'s1',productColors:{'Same product':'#739653','Other product':'#638bb8'}};
-function setup({mode='sprint',data=sprintPlan,cloud=false,hash='',collapsed=[],storedStart=start}={}){
+function setup({mode='sprint',data=sprintPlan,cloud=false,hash='',collapsed=[],storedStart=start,catalogData=null}={}){
   const dom=new JSDOM(fs.readFileSync('dist/index.html','utf8'),{url:'https://advinone.github.io/Tracker/'+(mode==='sprint'?'?mode=sprint':'')+hash,runScripts:'outside-only'}),w=dom.window,d=w.document;
   w.TRACKER_CLOUD={boardId:'test'};w.ResizeObserver=class{observe(){}};w.TextEncoder=TextEncoder;w.structuredClone=structuredClone;d.queryCommandState=()=>false;
   w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
@@ -14,9 +14,9 @@ function setup({mode='sprint',data=sprintPlan,cloud=false,hash='',collapsed=[],s
   d.querySelector('main').hidden=false;
   if(cloud){
     w.trackerAuthReady=Promise.resolve();
-    w.SharedTracker=class{constructor(config,change,status){this.config=config;this.change=change;this.status=status;this.ready=true;this.captures=[];w.shared=this;}start(){this.status('saved');}capture(plan){this.captures.push(structuredClone(plan));}endAction(){}stop(){}};
+    w.SharedTracker=class{constructor(config,change,status){this.config=config;this.change=change;this.status=status;this.ready=true;this.captures=[];this.pending=[];if(config.scope==='backlog')w.catalogShared=this;else w.shared=this;}start(){if(this.config.scope==='backlog')this.change(structuredClone(catalogData));this.status('saved');}capture(plan){this.captures.push(structuredClone(plan));}flush(){return Promise.resolve();}endAction(){}stop(){}};
   }
-  for(const f of ['sync-core.js','product-info.js','priorities.js','app.js'])w.eval(fs.readFileSync('dist/'+f,'utf8'));
+  for(const f of ['sync-core.js','product-info.js','priorities.js',...(catalogData?['backlog-core.js']:[]),'app.js'])w.eval(fs.readFileSync('dist/'+f,'utf8'));
   return {dom,w,d,local,q:s=>d.querySelector(s),qa:s=>[...d.querySelectorAll(s)],saved:()=>JSON.parse(local.getItem(sprintKey)),change:(element,value)=>{element.value=value;element.dispatchEvent(new w.Event('change',{bubbles:true}));},submit:()=>d.querySelector('#storyForm').dispatchEvent(new w.Event('submit',{cancelable:true,bubbles:true}))};
 }
 test('Sprint calendar keeps 14 calendar dates but shows ten workdays, with breaks between workweeks',()=>{
@@ -572,4 +572,50 @@ test('Season timeframe lock prevents date edits, skips locked rows in group move
     bar('season').dispatchEvent(new t.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
     assert.deepEqual(saved().map(x=>[x.start,x.end]),[[2,4],[5,7]]);
   }finally{t.dom.window.close();sprint.dom.window.close();}
+});
+
+test('Shared catalog supplies both views, central name and descriptions, and independently linked schedules',async()=>{
+ const p='01234567-89ab-4cde-8fab-0123456789ab',e='01234567-89ab-4cde-8fab-0123456789ac',f='01234567-89ab-4cde-8fab-0123456789ad';
+ const catalog={products:[{id:p,name:'Common product',color:'#739653',position:0,deleted:false}],epics:[{id:e,productId:p,name:'Common epic',description:'<p>Shared</p>',result:'<p>Outcome</p>',priority:'S',effort:3,position:0,deleted:false},{id:f,productId:p,name:'Unplanned epic',description:'',result:'',priority:'',effort:0,position:0,deleted:false}]};
+ const season=setup({mode:'season',cloud:true,catalogData:catalog}),sprint=setup({cloud:true,catalogData:catalog});
+ try{
+  await Promise.resolve();
+  season.w.shared.change({...seasonPlan,tasks:[{...seasonPlan.tasks[0],catalogEpicId:e,start:2,end:4,timeframeLocked:true}]});
+  sprint.w.shared.change({...sprintPlan,tasks:[{...story('s1','Legacy epic',0,4),catalogEpicId:e},{...story('c1','Legacy epic',0,2),parentStoryId:'s1'}]});
+  assert.equal(season.q('.task-name').value,'Common epic');
+  assert.equal(season.q('[data-field=product]').value,'Common product');
+  assert.equal(season.q('.task-row').classList.contains('is-timeframe-locked'),true);
+  assert.equal(sprint.q('.epic-summary .product-summary-name').textContent,'Common epic');
+  assert.equal(sprint.q('[data-task-id="c1"]').hidden,false);
+  season.change(season.q('.task-name'),'Renamed epic');
+  assert.equal(season.w.catalogShared.captures.at(-1).epics[0].name,'Renamed epic');
+  assert.equal(JSON.parse(season.local.getItem(seasonKey)).tasks[0].name,'Season task');
+  sprint.w.catalogShared.change(structuredClone(season.w.catalogShared.captures.at(-1)));
+  assert.equal(sprint.q('.epic-summary .product-summary-name').textContent,'Renamed epic');
+  season.q('[data-task-id="season"] [data-task-info]').click();assert.ok(season.q('.rich-editor[data-info-field="description"]').innerHTML.includes('Shared'));
+  season.q('.product-info-close').click();
+  season.q('#addTask').click();assert.equal(season.q('#storyDialogHeading').textContent,'Добавить эпик в сезон');
+  assert.equal(season.q('#storyName').hidden,true);
+  assert.ok([...season.q('#storyEpic').options].some(o=>o.textContent==='Unplanned epic'));
+  season.change(season.q('#storyEpic'),'existing:'+f);season.submit();await new Promise(resolve=>setImmediate(resolve));
+  const result=JSON.parse(season.local.getItem(seasonKey));assert.equal(result.tasks.length,2);assert.equal(result.tasks.find(x=>x.catalogEpicId===f).name,'Unplanned epic');
+  assert.equal(result.tasks.find(x=>x.catalogEpicId===e).start,2);assert.equal(result.tasks.find(x=>x.catalogEpicId===e).end,4);
+  assert.equal(sprint.qa('.task-row').length,2);
+ }finally{season.dom.window.close();sprint.dom.window.close();}
+});
+
+test('Creating a sprint story with a new epic saves the catalog first; child tasks inherit the stable link',async()=>{
+ const p='01234567-89ab-4cde-8fab-0123456789ab',e='01234567-89ab-4cde-8fab-0123456789ac';
+ const catalog={products:[{id:p,name:'Existing product',color:'#739653',position:0,deleted:false}],epics:[{id:e,productId:p,name:'Existing epic',description:'',priority:'',effort:0,position:0,deleted:false}]};
+ const t=setup({cloud:true,catalogData:catalog,data:{...sprintPlan,tasks:[]}});try{
+  await Promise.resolve();t.w.shared.change({...sprintPlan,tasks:[]});
+  t.q('#emptyTasks').click();t.change(t.q('#storyProduct'),'existing:'+p);t.change(t.q('#storyEpic'),'new');
+  t.q('#newStoryEpic').value='New shared epic';t.q('#storyName').value='Independent story';
+  t.submit();await new Promise(resolve=>setImmediate(resolve));
+  const newEpic=t.w.catalogShared.captures.at(-1).epics.find(x=>x.name==='New shared epic');
+  assert.ok(newEpic);const story=t.saved().tasks[0];assert.equal(story.catalogEpicId,newEpic.id);assert.equal(story.name,'Independent story');
+  assert.equal(t.q('.epic-summary .product-summary-name').textContent,'New shared epic');
+  const encoded=core.toEntities({tasks:[story,{...story,id:'child',parentStoryId:story.id}]});
+  assert.equal(encoded.get('t:'+story.id).payload.catalogEpicId,newEpic.id);assert.equal(encoded.get('t:child').payload.catalogEpicId,undefined);
+ }finally{t.dom.window.close();}
 });
