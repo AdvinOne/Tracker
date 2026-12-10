@@ -62,7 +62,7 @@ test('Empty sprint starts empty and supports creating first product, epic and st
 });
 test('Sprint workload is weighted by story working days, includes filtered stories, and preserves load on moves',()=>{
   const t=setup(),season=setup({mode:'season'});try{
-    assert.equal(t.q('#teamCount').textContent,season.q('#teamCount').textContent);assert.equal(t.qa('[data-member]').length,13);
+    assert.equal(t.q('#teamCount').textContent,season.q('#teamCount').textContent);assert.equal(t.qa('[data-member]').length,14);
     assert.equal(t.q('[data-member="sa"] .load-value').textContent,'84%');
     assert.equal(t.q('#summarySprint').hidden,true);assert.equal(t.q('#summaryPeriod').textContent,'За спринт: 14 дек – 25 дек');
     assert.equal(t.qa('#sprints .sprint-load').length,0);
@@ -153,7 +153,7 @@ test('Story leader is a single responsible participant, appears by first name in
     t.q('[data-task-id="s1"] [data-task-info]').click();
     assert.equal(t.q('.product-info-dialog .detail-panel').hidden,false);
     assert.equal(t.q('#leaderControl').hidden,false);
-    assert.equal(t.qa('#taskLeader option').length,14);
+    assert.equal(t.qa('#taskLeader option').length,15);
     assert.equal(t.q('#taskLeader').value,'');
     t.change(t.q('#taskLeader'),'sa');
     let task=t.saved().tasks.find(x=>x.id==='s1');
@@ -275,7 +275,7 @@ test('Concurrent stories add their weighted load and overload is based on the en
     assert.equal(card('my').classList.contains('over'),false);
     assert.equal(card('sa').querySelector('.load-value').textContent,'105%');
     assert.equal(card('sa').classList.contains('over'),true);
-    assert.equal(t.q('#average').textContent,'16%');
+    assert.equal(t.q('#average').textContent,'15%');
   }finally{t.dom.window.close();}
 });
 test('Sprint epic disclosure keeps summary bars, workload and data while hiding only its own stories',async()=>{
@@ -440,6 +440,7 @@ test('Story focus ends automatically when the focused story is removed remotely'
 test('Roman Golov is an assignable BE member in both modes and in story and task controls',()=>{
   const sprint=setup(),season=setup({mode:'season'});try{
     for(const t of [sprint,season]){
+      const dmitry=t.q('[data-member="dl"]');assert.equal(dmitry.querySelector('b').textContent,'Дмитрий');assert.equal(dmitry.querySelector('small').textContent,'Лыков');assert.equal(dmitry.closest('section').getAttribute('aria-label'),'Бэкенд');
       const card=t.q('[data-member="rg"]');assert.equal(card.querySelector('b').textContent,'Роман');assert.equal(card.querySelector('small').textContent,'Голов');
       assert.equal(card.closest('section').getAttribute('aria-label'),'Бэкенд');
     }
@@ -690,7 +691,7 @@ test('Season load counts only Must, Should and Could, regardless of filters and 
   const make=(id,priority,pct,end=1)=>({...seasonPlan.tasks[0],id,name:id,start:0,end,assignments:[{id:'sa',pct}],priority});
   t.w.shared.change({...seasonPlan,tasks:[make('must','M',40),make('should','S',30),make('could','C',20),make('wont','W',80),make('blank','',70),make('legacy',undefined,60)]});
   const load=()=>t.q('[data-member="sa"] .load-value').textContent;
-  assert.equal(load(),'90%');assert.equal(t.q('#average').textContent,'7%');assert.equal(t.q('[data-sprint="0"] .sprint-overload').hidden,true);
+  assert.equal(load(),'90%');assert.equal(t.q('#average').textContent,'6%');assert.equal(t.q('[data-sprint="0"] .sprint-overload').hidden,true);
   t.q('[data-priority-filter="M"]').click();assert.equal(t.q('[data-task-id="must"]').hidden,true);assert.equal(load(),'90%');
   t.q('[data-product-toggle="Same product"]').click();assert.equal(load(),'90%');
   t.q('[data-product-toggle="Same product"]').click();t.q('[data-priority-filter="M"]').click();
