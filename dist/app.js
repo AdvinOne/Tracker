@@ -189,13 +189,30 @@ function visibleTask(t){
   if(isChildTask(t))return matchesFilters(t);
   return matchesFilters(t)||childTasks(t).some(matchesFilters);
 }
-function epicCollapseKey(key){return JSON.stringify([sprintStart,key]);}
+function epicCollapseKey(key,period=sprintStart){return JSON.stringify([period,key]);}
 function epicCollapsed(key){return isSprint&&collapsedEpics.has(epicCollapseKey(key));}
+function persistCollapsedEpics(){
+  try{localStorage.setItem(collapsedEpicsKey,JSON.stringify([...collapsedEpics]))}catch{}
+}
 function setEpicCollapsed(key,collapsed){
   if(!isSprint)return;
   const id=epicCollapseKey(key);
   if(collapsed)collapsedEpics.add(id);else collapsedEpics.delete(id);
-  try{localStorage.setItem(collapsedEpicsKey,JSON.stringify([...collapsedEpics]))}catch{}
+  persistCollapsedEpics();
+}
+function migrateEpicCollapsePreferences(list){
+  if(!isSprint||!collapsedEpics.size)return;
+  // The plan and catalog can arrive in either order. Consume a legacy key only
+  // once we can resolve it, so subsequent syncs cannot undo a manual expansion.
+  let changed=false;
+  for(const t of list){
+    const item=linkedEpic(t);if(!item)continue;
+    const legacy=epicCollapseKey(epicKey(t.product.trim(),(t.epic||'').trim()),t.sprintStart);
+    const canonical=epicCollapseKey(epicKey(item.productId,item.id),t.sprintStart);
+    if(legacy===canonical||!collapsedEpics.delete(legacy))continue;
+    collapsedEpics.add(canonical);changed=true;
+  }
+  if(changed)persistCollapsedEpics();
 }
 function displayedTask(t){return visibleTask(t)&&(!isSprint||!!focusedStoryId||!epicCollapsed(epicKey(productKey(t),epicKeyFor(t))));}
 function resetStoryFocus(){
@@ -925,6 +942,7 @@ function applyCloudPlan(plan){
   try{
     const oldIds=tasks.filter(visibleTask).map(t=>t.id).join('|');
     setPeriodTasks(projectCatalogLinks(plan.tasks.filter(validTask).map(cleanTask)));
+    migrateEpicCollapsePreferences(allTasks());
     trash=plan.trash.filter(x=>validTask(x.task)).map(x=>({...x,task:cleanTask(x.task)}));
     productColors=new Map(Object.entries(plan.productColors));
     productDetails=new Map(Object.entries(plan.productDetails||{}));
@@ -966,9 +984,10 @@ if(window.TRACKER_CLOUD&&window.SharedTracker){
     if(sharedCatalogEnabled){
       catalogCloud=new SharedTracker({...TRACKER_CLOUD,scope:'backlog',entityTable:'tracker_backlog_entities',mutateRpc:'tracker_backlog_mutate',undoRpc:'tracker_backlog_undo',codec:TrackerBacklogCore},next=>{
         catalogPlan=next;
-        for(const t of allTasks()){const item=linkedEpic(t);if(!item)continue;if(hiddenProducts.has(t.product.trim())){hiddenProducts.add(item.productId);hiddenProducts.delete(t.product.trim());}
-          if(isSprint&&collapsedEpics.has(JSON.stringify([t.sprintStart,epicKey(t.product.trim(),t.epic.trim())]))){collapsedEpics.add(JSON.stringify([t.sprintStart,epicKey(item.productId,item.id)]));}}
-        if(cloud?.ready&&!drag&&!rowDrag){projectCatalogLinks(allTasks());ensureVisibleSelection();renderAllocations();if(productInfo.dialog.open)productInfo.refresh();}
+        const planTasks=allTasks();
+        for(const t of planTasks){const item=linkedEpic(t);if(!item)continue;if(hiddenProducts.has(t.product.trim())){hiddenProducts.add(item.productId);hiddenProducts.delete(t.product.trim());}}
+        migrateEpicCollapsePreferences(planTasks);
+        if(cloud?.ready&&!drag&&!rowDrag){projectCatalogLinks(planTasks);ensureVisibleSelection();renderAllocations();if(productInfo.dialog.open)productInfo.refresh();}
         return true;
       },status=>syncStatus(status,'catalog'));
       catalogCloud.start();

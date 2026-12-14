@@ -320,6 +320,38 @@ test('Collapsed epics are personal, persist on refresh, are independent across s
   }finally{t.dom.window.close();season.dom.window.close();linked.dom.window.close();}
 });
 
+test('Catalog sync migrates old collapse preferences once and keeps a reopened epic expanded',async()=>{
+  const p='product-a',e='epic-a',later='2026-12-28',storageKey='rhythm-sprint-collapsed-epics-v1';
+  const legacy=date=>JSON.stringify([date,JSON.stringify(['Same product','Epic A'])]);
+  const canonical=date=>JSON.stringify([date,JSON.stringify([p,e])]);
+  const catalog={products:[{id:p,name:'Same product',color:'#739653'}],epics:[{id:e,productId:p,name:'Epic A'}]};
+  const plan={...sprintPlan,tasks:[{...story('s1','Epic A',0,4),catalogEpicId:e},{...story('c1','Epic A',0,2),parentStoryId:'s1'},{...story('s4','Epic A',0,2,later),catalogEpicId:e}]};
+  for(const catalogFirst of [false,true]){
+    const t=setup({cloud:true,data:{...sprintPlan,tasks:[]},catalogData:catalogFirst?catalog:{products:[],epics:[]},collapsed:[legacy(start),legacy(later)]});
+    try{
+      await Promise.resolve();
+      t.w.shared.change(structuredClone(plan));
+      if(!catalogFirst)t.w.catalogShared.change(structuredClone(catalog));
+      const toggle=()=>t.q('[data-epic-toggle]');
+      assert.equal(toggle().getAttribute('aria-expanded'),'false');
+      toggle().click();
+      t.q('[data-task-id="s1"] [data-task-info]').click();
+      for(let i=0;i<2;i++){
+        t.w.catalogShared.change(structuredClone(catalog));
+        t.w.shared.change(structuredClone(plan));
+        assert.equal(t.q('.product-info-dialog').open,true);
+        assert.equal(toggle().getAttribute('aria-expanded'),'true');
+        assert.equal(t.q('[data-task-id="c1"]').hidden,false);
+      }
+      assert.deepEqual(JSON.parse(t.local.getItem(storageKey)),[canonical(later)]);
+      t.q('.product-info-close').click();
+      t.q('#next').click();
+      assert.equal(toggle().getAttribute('aria-expanded'),'false');
+      assert.equal(t.q('[data-task-id="s4"]').hidden,true);
+    }finally{t.dom.window.close();}
+  }
+});
+
 test('Plus menu creates a nested task with an optional single assignee, own dates, and weighted child-only workload',()=>{
   const t=setup();try{
     const q=t.q,qa=t.qa;
