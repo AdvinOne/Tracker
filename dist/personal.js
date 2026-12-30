@@ -71,16 +71,22 @@
     };
     if(status==='done'){col.append(el('small','','По субботам — в архив'));continue;}
     const quick=el('form','quick'), title=el('input');
-    title.placeholder='+  Новая задача';title.maxLength=500;title.required=true;
-    const details=button('•••',()=>openCard(null,status,title),'more');
-    details.title='Добавить описание, проект, срок и приоритет';details.setAttribute('aria-label',details.title);
-    const enter=el('button','','↵');enter.title='Добавить';
-    quick.append(title,details,enter);col.append(quick);
+    title.maxLength=500;title.required=true;
+    title.setAttribute('aria-label','Название задачи · '+name);
+    title.enterKeyHint='done';
+    const add=button('+',()=>title.focus(),'add');
+    add.setAttribute('aria-label','Добавить задачу · '+name);
+    quick.append(add,title);col.append(quick);
+    title.onkeydown=e=>{
+      if(e.key==='Escape'&&!e.isComposing){title.value='';title.blur();}
+    };
     quick.onsubmit=async e=>{
-      e.preventDefault();if(!title.value.trim()||title.disabled)return;
-      title.disabled=details.disabled=true;
-      if(await write(null,{title:title.value.trim(),status}))title.value='';
-      title.disabled=details.disabled=false;title.focus();
+      e.preventDefault();
+      const value=title.value.trim();
+      if(!value||title.disabled)return;
+      title.disabled=add.disabled=true;
+      if(await write(null,{title:value,status}))title.value='';
+      title.disabled=add.disabled=false;title.focus();
     };
   }
   function row(t){
@@ -136,14 +142,14 @@
       const a=el('a','',url);a.href=url;a.target='_blank';a.rel='noopener noreferrer';$('links').append(a);
     }
   }
-  let origin, saving;
-  function openCard(task,status,input){
-    current=task;origin=input;dirty=false;form.reset();
-    const values=task||{title:input.value,status};
+  let saving;
+  function openCard(task){
+    current=task;dirty=false;form.reset();
+    const values=task;
     for(const key of Object.keys(values)){
       const field=form.elements.namedItem(key);if(field)field.value=values[key]??'';
     }
-    $('remove').hidden=!task;$('save').textContent=task?'Готово':'Добавить';$('saved').textContent='';
+    $('saved').textContent='';
     modal.showModal();resize();form.elements.title.focus();
   }
   async function save(){
@@ -166,26 +172,21 @@
       }
       return false;
     }
-    if(!current){current=tasks.find(t=>t.id===result.id);origin.value='';}
     $('saved').textContent=dirty?'':'✓ Сохранено';return true;
   }
   form.oninput=()=>{
     resize();dirty=true;clearTimeout(timer);$('saved').textContent='';
     if(current)timer=setTimeout(save,450);
   };
-  async function close(commit){
-    if(!current&&!commit&&!saving){
-      if(dirty&&!confirm('Закрыть без сохранения?'))return;
-      modal.close();dirty=false;return;
-    }
+  async function close(){
     if(await save()){
       if(dirty)return;
       modal.close();current=null;
     }
   }
-  form.onsubmit=e=>{e.preventDefault();close(true);};
-  $('closeCard').onclick=()=>close(false);
-  modal.oncancel=e=>{e.preventDefault();close(false);};
+  form.onsubmit=e=>{e.preventDefault();close();};
+  $('closeCard').onclick=()=>close();
+  modal.oncancel=e=>{e.preventDefault();close();};
   $('remove').onclick=async()=>{
     if(!confirm('Удалить задачу?'))return;
     clearTimeout(timer);if(saving)await saving;

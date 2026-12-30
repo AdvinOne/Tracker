@@ -30,6 +30,14 @@ for(const code of ['sa','ak'])test('Personal navigation: '+code,async t=>{
   $('#editor').showModal=function(){this.open=true};
   $('#editor').close=function(){this.open=false};
   await w.eval(read('personal.js'));
+  assert.deepEqual(Array.from(w.document.querySelectorAll('.quick button'),b=>b.textContent),['+','+']);
+  assert.equal($('.quick input').placeholder,'');
+  $('.quick button').click();
+  assert.equal(w.document.activeElement,$('.quick input'));
+  $('.quick input').value='   ';
+  $('.quick').requestSubmit();await tick();
+  assert.equal(rows.length,0);
+  assert.equal($('#editor').open,false);
   $('.quick input').value='Звонок';
   $('.quick').requestSubmit();await tick();
   assert.equal($('.title').textContent,'Звонок');
