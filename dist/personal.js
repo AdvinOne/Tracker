@@ -78,16 +78,19 @@
     add.setAttribute('aria-label','Добавить задачу · '+name);
     quick.append(add,title);col.append(quick);
     title.onkeydown=e=>{
-      if(e.key==='Escape'&&!e.isComposing){title.value='';title.blur();}
+      if(e.key==='Escape'&&!e.isComposing&&!title.readOnly){title.value='';title.blur();}
     };
-    quick.onsubmit=async e=>{
-      e.preventDefault();
+    async function createTask(){
       const value=title.value.trim();
-      if(!value||title.disabled)return;
-      title.disabled=add.disabled=true;
-      if(await write(null,{title:value,status}))title.value='';
-      title.disabled=add.disabled=false;title.focus();
-    };
+      if(!value||title.readOnly)return;
+      // Keep focus where the user left it. Enter and blur can arrive together.
+      title.readOnly=true;
+      try{
+        if(await write(null,{title:value,status}))title.value='';
+      }finally{title.readOnly=false;}
+    }
+    quick.onsubmit=e=>{e.preventDefault();createTask();};
+    title.onblur=()=>createTask();
   }
   const rank={M:0,S:1,C:2,W:3};
   // Preserve existing single project names, including commas, in the private text column.
