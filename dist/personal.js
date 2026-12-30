@@ -86,7 +86,11 @@
       // Keep focus where the user left it. Enter and blur can arrive together.
       title.readOnly=true;
       try{
-        if(await write(null,{title:value,status}))title.value='';
+        const added=await write(null,{title:value,status});
+        if(added){
+          title.value='';
+          $('filteredNotice').textContent=matches(added,cutoff(moscow(Date.now())))?'':'Задача создана, но скрыта фильтрами.';
+        }
       }finally{title.readOnly=false;}
     }
     quick.onsubmit=e=>{e.preventDefault();createTask();};
@@ -185,9 +189,62 @@
     }
     if(!last)results.append(el('small','',q?'Ничего не найдено':'Архив пока пуст'));
   }
+  let period='all';
+  const chosen=new Map();
+  const picker=$('tagPicker'), options=$('filterOptions'), toggle=$('chooseTags');
+  function cutoff(today){
+    if(period==='all')return null;
+    if(period==='today')return today;
+    const end=new Date(today+'T00:00:00Z');
+    end.setUTCDate(end.getUTCDate()+(7-end.getUTCDay())%7);
+    return end.toISOString().slice(0,10);
+  }
+  function matches(task,end){
+    if(end&&(!task.due||task.due>end))return false;
+    return !chosen.size||tagsOf(task).some(tag=>chosen.has(tag.toLowerCase()));
+  }
+  function menu(open){
+    options.hidden=!open;
+    toggle.setAttribute('aria-expanded',String(open));
+    if(!open)return;
+    const labels=new Map(chosen);
+    for(const task of tasks){
+      if(task.status==='archive')continue;
+      for(const tag of tagsOf(task))if(!labels.has(tag.toLowerCase()))labels.set(tag.toLowerCase(),tag);
+    }
+    options.replaceChildren();
+    if(!labels.size)options.append(el('small','','Пока нет тегов'));
+    for(const [key,tag] of [...labels].sort((a,b)=>a[1].localeCompare(b[1],'ru'))){
+      const label=el('label'), box=el('input');
+      box.type='checkbox';box.checked=chosen.has(key);
+      box.onchange=()=>{
+        if(box.checked)chosen.set(key,tag);else chosen.delete(key);
+        updateFilters();
+      };
+      label.append(box,tag);options.append(label);
+    }
+  }
+  toggle.onclick=()=>menu(options.hidden);
+  document.addEventListener('click',e=>{if(!picker.contains(e.target))menu(false);});
+  picker.onkeydown=e=>{if(e.key==='Escape'){menu(false);toggle.focus();}};
+  function updateFilters(){
+    $('filteredNotice').textContent='';
+    for(const btn of $('periods').children)btn.setAttribute('aria-pressed',String(btn.dataset.period===period));
+    toggle.textContent=chosen.size?'Теги · '+chosen.size:'Теги';
+    $('activeTags').replaceChildren(...Array.from(chosen,([key,tag])=>{
+      const chip=button(tag+' ×',()=>{chosen.delete(key);updateFilters();},'tag');
+      chip.setAttribute('aria-label','Снять фильтр '+tag);
+      return chip;
+    }));
+    $('resetFilters').hidden=period==='all'&&!chosen.size;
+    render();
+  }
+  for(const btn of $('periods').children)btn.onclick=()=>{period=btn.dataset.period;updateFilters();};
+  $('resetFilters').onclick=()=>{chosen.clear();period='all';updateFilters();};
   function render(){
+    const end=cutoff(moscow(Date.now()));
     for(const [status,{list,count}] of Object.entries(lists)){
-      const visible=tasks.filter(t=>t.status===status)
+      const visible=tasks.filter(t=>t.status===status&&matches(t,end))
         .sort((a,b)=>(rank[a.priority]??4)-(rank[b.priority]??4));
       count.textContent=visible.length;list.replaceChildren(...visible.map(row));
     }
@@ -195,7 +252,7 @@
   }
   $('search').oninput=history;
   $('archive').onclick=()=>{
-    board.hidden=!board.hidden;$('history').hidden=!board.hidden;
+    board.hidden=!board.hidden;$('filters').hidden=board.hidden;$('history').hidden=!board.hidden;
     $('archive').textContent=board.hidden?'← К доске':'Архив';
     if(board.hidden){history();$('search').focus();}
     load();

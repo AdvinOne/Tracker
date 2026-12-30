@@ -84,4 +84,29 @@ for(const code of ['sa','ak'])test('Personal navigation: '+code,async t=>{
   assert.equal(rows.at(-1).title,'Встреча');
   assert.equal(rows.at(-1).status,'doing');
   assert.equal(second.value,'');
+  w.Date.now=()=>Date.parse('2026-12-29T22:00:00Z'); // Wednesday in Moscow
+  rows.splice(0,rows.length,...[
+    ['Вчера','2026-12-29','C','Работа'],
+    ['Сегодня','2026-12-30','M','tags:v1:["Дом","Планы"]'],
+    ['Вс','2027-01-03','S','работа'],
+    ['Пн','2027-01-04','M','Дом'],
+    ['Без даты',null,'M','Дом']
+  ].map(([title,due,priority,project])=>({title,due,priority,project,status:'todo'})));
+  w.dispatchEvent(new w.Event('focus'));await tick();
+  $('[data-period=today]').click();
+  assert.deepEqual(order(),['Сегодня','Вчера']);
+  $('[data-period=week]').click();
+  assert.deepEqual(order(),['Сегодня','Вс','Вчера']);
+  $('#chooseTags').click();
+  const tagBox=name=>Array.from(w.document.querySelectorAll('#filterOptions label')).find(l=>l.textContent===name).firstChild;
+  tagBox('Работа').click();
+  assert.deepEqual(order(),['Вс','Вчера']);
+  assert.equal($('.count').textContent,'2');
+  tagBox('Планы').click();
+  assert.deepEqual(order(),['Сегодня','Вс','Вчера']);
+  $('#activeTags button').click();
+  assert.deepEqual(order(),['Сегодня']);
+  $('#resetFilters').click();
+  assert.equal(order().length,5);
+  assert.equal($('#resetFilters').hidden,true);
 });

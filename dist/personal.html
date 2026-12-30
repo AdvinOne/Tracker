@@ -1,9 +1,22 @@
-<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Личное — Трекер</title><link rel="icon" href="opossums.ico" sizes="16x16 32x32 48x48"><link rel="stylesheet" href="style.css?v=20261209-story-timeframe"><link rel="stylesheet" href="personal.css?v=20261230-tags"></head><body>
+<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Личное — Трекер</title><link rel="icon" href="opossums.ico" sizes="16x16 32x32 48x48"><link rel="stylesheet" href="style.css?v=20261209-story-timeframe"><link rel="stylesheet" href="personal.css?v=20261230-filters"></head><body>
 <section class="auth-screen" id="authScreen" aria-labelledby="authTitle"><form class="auth-card" id="loginForm"><div class="auth-mark" aria-hidden="true">▤</div><h1 id="authTitle">Вход в трекер</h1><label for="loginMember">Участник команды</label><select id="loginMember" name="username" autocomplete="username" required><option value="">Выберите себя</option></select><label for="loginPassword">Пароль</label><input id="loginPassword" name="password" type="password" autocomplete="current-password" required><p id="authError" role="alert" hidden></p><button id="loginSubmit" type="submit" disabled>Подключение…</button></form></section><main hidden>
 <header><span id="signedInName"></span><button id="logout">Выйти</button>
 <nav class="plan-modes" aria-label="Режим планирования"><a href="./">Сезон</a><a href="./?mode=sprint">Спринт</a><a href="backlog.html">Бэклог</a></nav>
 <span id="state" role="status"></span><button id="archive">Архив</button></header>
 <div id="problem" role="alert" hidden></div>
+<div id="filters">
+<div id="periods" role="group" aria-label="Срок задачи">
+<button data-period="all" aria-pressed="true">Все</button>
+<button data-period="today" aria-pressed="false">Сегодня</button>
+<button data-period="week" aria-pressed="false">На этой неделе</button>
+</div>
+<div id="tagPicker">
+<button id="chooseTags" aria-expanded="false" aria-controls="filterOptions">Теги</button>
+<div id="filterOptions" role="group" aria-label="Фильтр по тегам" hidden></div>
+</div>
+<div id="activeTags"></div><button id="resetFilters" hidden>Сбросить</button>
+<span id="filteredNotice" role="status"></span>
+</div>
 <div id="personalBoard"></div>
 <section id="history" hidden><input type="search" id="search" placeholder="Поиск по названию, описанию или тегу" aria-label="Поиск в архиве"><div id="results"></div></section>
 <datalist id="tagOptions"></datalist>
@@ -22,4 +35,4 @@
 </form></dialog>
 </main>
 <script src="vendor/supabase.js"></script><script src="config.js"></script>
-<script src="auth.js?v=20261230-personal"></script><script src="personal.js?v=20261230-blur"></script></body></html>
+<script src="auth.js?v=20261230-personal"></script><script src="personal.js?v=20261230-filters"></script></body></html>
