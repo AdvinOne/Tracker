@@ -1,0 +1,25 @@
+<!doctype html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Личное — Трекер</title><link rel="icon" href="opossums.ico" sizes="16x16 32x32 48x48"><link rel="stylesheet" href="style.css?v=20261209-story-timeframe"><link rel="stylesheet" href="personal.css"></head><body>
+<section class="auth-screen" id="authScreen" aria-labelledby="authTitle"><form class="auth-card" id="loginForm"><div class="auth-mark" aria-hidden="true">▤</div><h1 id="authTitle">Вход в трекер</h1><label for="loginMember">Участник команды</label><select id="loginMember" name="username" autocomplete="username" required><option value="">Выберите себя</option></select><label for="loginPassword">Пароль</label><input id="loginPassword" name="password" type="password" autocomplete="current-password" required><p id="authError" role="alert" hidden></p><button id="loginSubmit" type="submit" disabled>Подключение…</button></form></section><main hidden>
+<header><span id="signedInName"></span><button id="logout">Выйти</button>
+<nav class="plan-modes" aria-label="Режим планирования"><a href="./">Сезон</a><a href="./?mode=sprint">Спринт</a><a href="backlog.html">Бэклог</a></nav>
+<span id="state" role="status"></span><button id="archive">Архив</button></header>
+<div id="problem" role="alert" hidden></div>
+<div id="personalBoard"></div>
+<section id="history" hidden><input type="search" id="search" placeholder="Поиск по названию, описанию или проекту" aria-label="Поиск в архиве"><div id="results"></div></section>
+<datalist id="projects"></datalist>
+<dialog id="editor" aria-label="Личная задача">
+<form id="edit">
+<div class="line"><input name="title" aria-label="Название" required maxlength="500" placeholder="Название задачи"><button type="button" id="closeCard" aria-label="Закрыть">×</button></div>
+<label>Описание<textarea name="description" rows="2" placeholder="Добавить заметку…"></textarea></label>
+<div id="links"></div>
+<div class="fields">
+<label>Проект<input name="project" list="projects" placeholder="Без проекта"></label>
+<label>Срок<input type="date" name="due"></label>
+<label>Приоритет<select name="priority"><option value="">Без приоритета</option><option value="M">M · Must</option><option value="S">S · Should</option><option value="C">C · Could</option><option value="W">W · Won’t</option></select></label>
+<label>Статус<select name="status"><option value="todo">Что сделать</option><option value="doing">В работе</option><option value="done">Сделано</option><option value="archive">Архив</option></select></label>
+</div>
+<footer><button type="button" id="remove">Удалить</button><span id="saved" role="status"></span><button id="save">Готово</button></footer>
+</form></dialog>
+</main>
+<script src="vendor/supabase.js"></script><script src="config.js"></script>
+<script src="auth.js?v=20261230-personal"></script><script src="personal.js"></script></body></html>

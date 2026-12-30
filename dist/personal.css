@@ -1,0 +1,51 @@
+body{font:13px Arial,sans-serif;color:#252c23;background:#f6f7f3}
+main{overflow:auto;padding:10px 14px;display:block}
+header,.line,footer,.item,.task,.quick{display:flex;align-items:center;gap:9px}
+header{flex-wrap:wrap;margin-bottom:10px;font-size:12px}
+button,input,textarea,select{font:inherit;color:inherit;background:white;border:1px solid #dce1d7;border-radius:5px;padding:7px;min-width:0;box-sizing:border-box}
+button{cursor:pointer}
+button:hover{background:#eff4e9}
+:focus-visible{outline:2px solid #849e63;outline-offset:-2px}
+#logout,.quick button,.task,#closeCard,#remove,.restore{border:none;background:transparent;color:#56654a}
+#archive{margin-left:auto;padding:5px 12px}
+#personalBoard,#history{background:white;border:1px solid #dde1d9;border-radius:7px;overflow:hidden}
+#personalBoard{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-height:260px}
+.column+.column{border-left:1px solid #dde1d9}
+.column{min-width:0;padding-bottom:10px}
+.over{background:#eff5e9}
+h2{font-size:14px;line-height:20px;margin:0;padding:9px 13px;background:#f1f4ed}
+.count,.project,.note,time,small,#state{font-size:12px;color:#70776b}
+.count{margin-left:10px;font-weight:400}
+.item{margin:0 10px;border-bottom:1px solid #e8ebe5}
+.task{min-width:0;flex:1;text-align:left;padding:10px 3px;color:#222}
+.task:hover,.quick button:hover,.restore:hover{background:#f6f8f3}
+.title,.project{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.project{max-width:28%;flex-shrink:0}
+.note{font-size:16px;line-height:1}
+time{margin-left:auto;white-space:nowrap}
+.late,#remove,#problem{color:#b52e25}
+.today{color:#a65312}
+.priority,.tick{font-size:12px;line-height:21px;flex:none;width:21px;text-align:center;border-radius:5px;color:#666;background:#f4f5f3}
+.M{color:#86352d;background:#fae1df}.S{color:#855917;background:#ffedc7}.C{color:#285878;background:#deedf9}.W{background:#e8e8e8}
+.tick{color:#567b35;background:none;font-size:17px}
+.column .tick+.title{text-decoration:line-through;color:#747970}
+.quick{margin:10px;gap:0;border-radius:5px;border:1px solid transparent}
+.quick:focus-within,.quick:hover{border-color:#9faf8e}
+.quick input{flex:1;border:none;outline:none;background:transparent}
+.quick button{min-width:30px}
+small{display:block;padding:14px}
+#search{width:calc(100% - 24px);margin:12px}
+#problem{padding:8px}
+dialog{width:min(440px,94vw);box-sizing:border-box;max-height:90dvh;padding:16px;border:1px solid #ddd;border-radius:11px;color:inherit;box-shadow:0 10px 42px #12210d26}
+dialog::backdrop{background:#18201438}
+.line input{flex:1;border:none;font-size:17px;font-weight:600;padding:4px 0}
+#closeCard{font-size:21px;padding:2px 6px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+#edit label{display:block;min-width:0;margin-top:10px;font-size:12px;color:#60685b}
+#edit label>*{display:block;width:100%;margin-top:4px;font-size:13px;color:#20261f}
+#edit textarea{resize:vertical;line-height:1.45;max-height:34vh}
+#links a{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#466741;margin-top:4px}
+footer{border-top:1px solid #eee;margin-top:16px;padding-top:10px}
+#saved{margin-left:auto;font-size:12px;color:#536b43}
+#save{background:#526d3b;color:white;padding:7px 13px}
+@media(max-width:780px){#personalBoard{grid-template-columns:1fr}.column+.column{border:0}.column{min-height:110px}main{padding:8px}header{gap:5px}.plan-modes{order:5;width:100%}.plan-modes a{flex:1;text-align:center}}

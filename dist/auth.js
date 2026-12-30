@@ -19,6 +19,14 @@
     if(!data||!names.some(([code])=>code===data.member_code)){
       await client.auth.signOut({scope:'local'});throw new Error('У этой учётной записи нет доступа к трекеру.');
     }
+    root.trackerPersonalAccess=data.member_code==='sa';
+    const nav=document.querySelector('nav.plan-modes');
+    if(root.trackerPersonalAccess && nav && !nav.querySelector('[data-personal]')){
+      const link=document.createElement('a');
+      link.href='personal.html';link.dataset.personal='';link.textContent='Личное';
+      if(document.getElementById('personalBoard'))link.setAttribute('aria-current','page');
+      nav.append(link);
+    }
     authorized=true;$('signedInName').textContent=names.find(([code])=>code===data.member_code)[1];
     $('loginPassword').value='';$('authScreen').hidden=true;document.querySelector('main').hidden=false;resolveReady();return true;
   }
