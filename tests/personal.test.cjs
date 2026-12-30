@@ -14,13 +14,14 @@ for(const code of ['sa','ak'])test('Personal navigation: '+code,async t=>{
     auth:{onAuthStateChange(){},getSession:async()=>({data:{session:{user:{id:code}}}})},
     from(table){
       assert.ok(['tracker_members','tracker_personal_tasks'].includes(table));
+      let record;
       return {
-        select(){return this},eq(){return this},order(){return this},
+        select(){return this},eq(field,value){if(field==='id')record=rows.find(r=>r.id===value);return this},order(){return this},
         maybeSingle:async()=>({data:{member_code:code}}),
         range:async()=>({data:structuredClone(rows)}),
-        insert(values){rows.push({id:'1',project:'',description:'',priority:'',...values});return this},
-        update(values){Object.assign(rows[0],values,{archived_at:new Date().toISOString()});return this},
-        single:async()=>({data:{...rows[0]}})
+        insert(values){record={id:String(rows.length+1),project:'',description:'',priority:'',...values};rows.push(record);return this},
+        update(values){this.patch=values;return this},
+        async single(){if(this.patch)Object.assign(record,this.patch,{archived_at:new Date().toISOString()});return {data:{...record}}}
       };
     }
   });
@@ -109,4 +110,44 @@ for(const code of ['sa','ak'])test('Personal navigation: '+code,async t=>{
   $('#resetFilters').click();
   assert.equal(order().length,5);
   assert.equal($('#resetFilters').hidden,true);
+  rows[4].id='undated';rows[0].id='late';rows[0].status='doing';
+  rows.push({id:'done',title:'Готово',status:'done',due:'2026-12-30',priority:'C'});
+  w.dispatchEvent(new w.Event('focus'));await tick();
+  $('#weekView').click();
+  const day=d=>w.document.querySelector('[data-day="'+d+'"]');
+  assert.equal($('#weekGrid').children.length,7);
+  assert.equal($('.isToday').dataset.day,'2026-12-30');
+  assert.equal($('.day').dataset.day,'2026-12-28');
+  assert.equal($('#noDueCount').textContent,'1');
+  assert.equal($('#calendar .tick').textContent,'✓');
+  assert.equal($('.isToday .title').textContent,'Сегодня');
+  $('#weekNext').click();
+  assert.equal($('.day').dataset.day,'2027-01-04');
+  $('#archive').click();await tick();assert.equal($('#calendar').hidden,true);
+  $('#archive').click();await tick();assert.equal($('.day').dataset.day,'2027-01-04');
+  $('#weekToday').click();
+  $('#chooseTags').click();tagBox('Работа').click();
+  assert.equal(w.document.querySelectorAll('.day .task').length,2);
+  $('#resetFilters').click();
+  const drop=async(id,target)=>{
+    target.ondrop({preventDefault(){},dataTransfer:{getData:()=>id}});
+    await tick();
+  };
+  await drop('late',day('2027-01-02'));
+  assert.equal(rows[0].status,'doing');
+  assert.equal(rows[0].due,'2027-01-02');
+  $('#undated').open=true;
+  const transfer=new Map();
+  $('#noDueList .task').ondragstart({dataTransfer:{setData:(k,v)=>transfer.set(k,v)}});
+  await drop(transfer.get('application/x-personal'),day('2026-12-28'));
+  assert.equal($('#noDueCount').textContent,'0');
+  assert.equal(day('2026-12-28').querySelector('.title').textContent,'Без даты');
+  const form=day('2026-12-31').querySelector('form');
+  form.querySelector('input').value='Новая';
+  form.requestSubmit();await tick();
+  assert.equal(rows.at(-1).due,'2026-12-31');
+  assert.equal(rows.at(-1).status,'todo');
+  $('#boardView').click();
+  assert.equal($('#calendar').hidden,true);
+  assert.equal($('#personalBoard').hidden,false);
 });

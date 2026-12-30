@@ -62,14 +62,20 @@
   for(const [status,name] of Object.entries(columns)){
     const col=el('section','column'), list=el('div'), count=el('span','count'), heading=el('h2','',name);
     lists[status]={list,count};heading.append(count);col.append(heading,list);board.append(col);
+    dropTarget(col,'status',status);
+    if(status==='done'){col.append(el('small','','По субботам — в архив'));continue;}
+    addQuick(col,name,status);
+  }
+  function dropTarget(col,field,value){
     col.ondragover=e=>{if(e.dataTransfer.types.includes('application/x-personal')){e.preventDefault();col.classList.add('over');}};
     col.ondragleave=e=>{if(!col.contains(e.relatedTarget))col.classList.remove('over');};
     col.ondrop=e=>{
       e.preventDefault();col.classList.remove('over');
       const task=tasks.find(t=>t.id===e.dataTransfer.getData('application/x-personal'));
-      if(task&&task.status!==status)write(task,{status});
+      if(task&&task.status!=='archive'&&task[field]!==value)write(task,{[field]:value});
     };
-    if(status==='done'){col.append(el('small','','По субботам — в архив'));continue;}
+  }
+  function addQuick(col,name,status,due){
     const quick=el('form','quick'), title=el('input');
     title.maxLength=500;title.required=true;
     title.setAttribute('aria-label','Название задачи · '+name);
@@ -86,10 +92,10 @@
       // Keep focus where the user left it. Enter and blur can arrive together.
       title.readOnly=true;
       try{
-        const added=await write(null,{title:value,status});
+        const added=await write(null,{title:value,status,...(due?{due}:{})});
         if(added){
           title.value='';
-          $('filteredNotice').textContent=matches(added,cutoff(moscow(Date.now())))?'':'Задача создана, но скрыта фильтрами.';
+          $('filteredNotice').textContent=matches(added,calendarMode?null:cutoff(moscow(Date.now())))?'':'Задача создана, но скрыта фильтрами.';
         }
       }finally{title.readOnly=false;}
     }
@@ -174,7 +180,7 @@
     if(t.status==='archive')wrap.append(button('Вернуть на доску',()=>write(t,{status:'todo'}),'restore'));
     else{
       b.draggable=true;b.ondragstart=e=>e.dataTransfer.setData('application/x-personal',t.id);
-      b.ondragend=()=>board.querySelectorAll('.over').forEach(c=>c.classList.remove('over'));
+      b.ondragend=()=>document.querySelectorAll('.over').forEach(c=>c.classList.remove('over'));
     }
     return wrap;
   }
@@ -227,6 +233,57 @@
   toggle.onclick=()=>menu(options.hidden);
   document.addEventListener('click',e=>{if(!picker.contains(e.target))menu(false);});
   picker.onkeydown=e=>{if(e.key==='Escape'){menu(false);toggle.focus();}};
+  let calendarMode=false, monday=null;
+  const dayNames=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+  function shift(day,n){
+    const d=new Date(day+'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate()+n);
+    return d.toISOString().slice(0,10);
+  }
+  function thisMonday(){
+    const today=moscow(Date.now());
+    return shift(today,-((new Date(today+'T00:00:00Z').getUTCDay()+6)%7));
+  }
+  const byPriority=(a,b)=>(rank[a.priority]??4)-(rank[b.priority]??4);
+  const dayLists=new Map();
+  function renderWeek(){
+    const today=moscow(Date.now()), grid=$('weekGrid');
+    if(!monday)monday=thisMonday();
+    if(grid.dataset.start!==monday){
+      const sunday=shift(monday,6);
+      $('weekRange').textContent=date(monday,monday.slice(0,4)!==sunday.slice(0,4))+' — '+date(sunday,true);
+      grid.dataset.start=monday;grid.replaceChildren();dayLists.clear();
+      dayNames.forEach((name,i)=>{
+        const day=shift(monday,i), col=el('section','day'), list=el('div','dayList');
+        const head=el('h2','',name+' ');
+        head.append(el('span','dayNumber',String(Number(day.slice(-2)))));
+        col.dataset.day=day;col.append(head,list);grid.append(col);
+        dayLists.set(day,list);dropTarget(col,'due',day);
+        addQuick(col,date(day,true),'todo',day);
+      });
+    }
+    const visible=tasks.filter(t=>t.status!=='archive'&&matches(t,null)).sort(byPriority);
+    for(const [day,list] of dayLists){
+      const col=list.parentElement;
+      col.classList.toggle('isToday',day===today);
+      list.replaceChildren(...visible.filter(t=>t.due===day).map(row));
+    }
+    const unscheduled=visible.filter(t=>!t.due);
+    $('noDueCount').textContent=unscheduled.length;
+    $('noDueList').replaceChildren(...unscheduled.map(row));
+  }
+  function showView(week){
+    calendarMode=week;
+    $('boardView').setAttribute('aria-pressed',String(!week));
+    $('weekView').setAttribute('aria-pressed',String(week));
+    $('periods').hidden=week;$('weekNav').hidden=!week;
+    updateFilters();
+  }
+  $('weekView').onclick=()=>showView(true);
+  $('boardView').onclick=()=>showView(false);
+  $('weekBack').onclick=()=>{monday=shift(monday,-7);renderWeek();};
+  $('weekNext').onclick=()=>{monday=shift(monday,7);renderWeek();};
+  $('weekToday').onclick=()=>{monday=thisMonday();renderWeek();};
   function updateFilters(){
     $('filteredNotice').textContent='';
     for(const btn of $('periods').children)btn.setAttribute('aria-pressed',String(btn.dataset.period===period));
@@ -236,25 +293,31 @@
       chip.setAttribute('aria-label','Снять фильтр '+tag);
       return chip;
     }));
-    $('resetFilters').hidden=period==='all'&&!chosen.size;
+    $('resetFilters').hidden=(calendarMode||period==='all')&&!chosen.size;
     render();
   }
   for(const btn of $('periods').children)btn.onclick=()=>{period=btn.dataset.period;updateFilters();};
-  $('resetFilters').onclick=()=>{chosen.clear();period='all';updateFilters();};
+  $('resetFilters').onclick=()=>{chosen.clear();if(!calendarMode)period='all';updateFilters();};
   function render(){
+    const archive=!$('history').hidden;
+    board.hidden=archive||calendarMode;
+    $('calendar').hidden=archive||!calendarMode;
+    if(calendarMode&&!archive)renderWeek();
     const end=cutoff(moscow(Date.now()));
     for(const [status,{list,count}] of Object.entries(lists)){
       const visible=tasks.filter(t=>t.status===status&&matches(t,end))
-        .sort((a,b)=>(rank[a.priority]??4)-(rank[b.priority]??4));
+        .sort(byPriority);
       count.textContent=visible.length;list.replaceChildren(...visible.map(row));
     }
-    if(board.hidden)history();
+    if(archive)history();
   }
   $('search').oninput=history;
   $('archive').onclick=()=>{
-    board.hidden=!board.hidden;$('filters').hidden=board.hidden;$('history').hidden=!board.hidden;
-    $('archive').textContent=board.hidden?'← К доске':'Архив';
-    if(board.hidden){history();$('search').focus();}
+    const archive=$('history').hidden;
+    $('history').hidden=!archive;$('filters').hidden=archive;
+    $('archive').textContent=archive?(calendarMode?'← К календарю':'← К доске'):'Архив';
+    render();
+    if(archive)$('search').focus();
     load();
   };
   function resize(){
@@ -317,7 +380,7 @@
     if(await write(current,null)){dirty=false;modal.close();current=null;}
   };
   $('logout').onclick=()=>window.trackerSignOut().catch(e=>error(e.message));
-  window.addEventListener('tracker-auth-lost',()=>{clearTimeout(timer);modal.close();tasks=[];board.replaceChildren();$('results').replaceChildren();});
+  window.addEventListener('tracker-auth-lost',()=>{clearTimeout(timer);modal.close();tasks=[];board.replaceChildren();$('calendar').replaceChildren();$('results').replaceChildren();});
   window.addEventListener('beforeunload',e=>{if(pending||dirty){e.preventDefault();e.returnValue=true;}});
   window.addEventListener('focus',load);
   setInterval(()=>{if(!document.hidden)load();},60000);

@@ -74,3 +74,34 @@ footer{border-top:1px solid #eee;margin-top:16px;padding-top:10px}
 #activeTags:empty{display:none}
 #filteredNotice{color:#59694b}
 @media(max-width:540px){#periods{width:100%}#periods button{flex:auto}}
+
+#views,#weekNav{display:flex;align-items:center;gap:2px}
+#views{padding:2px;background:white;border:1px solid #dce1d7;border-radius:5px}
+#views button{border:none;color:#46553e}
+#views [aria-pressed=true]{background:#e1ebd6;color:#334529}
+#weekNav{gap:6px;flex-wrap:wrap}
+#weekRange{padding:0 5px;font-variant-numeric:tabular-nums}
+#weekGrid,#undated{background:white;border:1px solid #dde1d9;border-radius:7px}
+#weekGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));min-height:300px;overflow:hidden}
+.day{min-width:0;padding-bottom:8px}
+.day+.day{border-left:1px solid #dde1d9}
+.day h2{padding:8px 9px;font-size:13px}
+.day:nth-child(n+6) h2{background:#f2f1ed}
+.dayNumber{display:inline-block;min-width:24px;line-height:24px;text-align:center;font-weight:400}
+.day.isToday{background:#f8fbf4}
+.day.isToday h2{background:#e4eed8}
+.isToday .dayNumber{background:#526b39;color:white;border-radius:15px}
+.day.over{background:#e6f2db;box-shadow:inset 0 0 0 2px #92af73}
+.day .item{margin:0 5px}
+.day .task{display:grid;grid-template-columns:21px minmax(0,1fr);gap:4px 6px;align-items:start;width:100%;line-height:1.45}
+.day .title{white-space:normal;overflow-wrap:anywhere}
+.day .tags{grid-column:2;max-width:100%}
+.day .note,.day time{display:none}
+.day .task:has(.late) .title:after{content:' •';color:#be402d}
+#calendar .tick+.title{color:#747970;text-decoration:line-through}
+.day .quick{margin:4px}
+.day .quick input{width:0;padding:6px 1px}
+#undated{margin-top:12px}
+#undated summary{cursor:pointer;padding:10px 14px;color:#394a32}
+@media(max-width:1050px){#weekGrid{grid-template-columns:repeat(7,minmax(150px,1fr));overflow-x:auto}}
+@media(max-width:600px){#weekGrid{grid-template-columns:1fr}.day+.day{border-left:none}.day h2{padding:4px 10px}.day .quick{margin:0 5px}#filters #weekNav button{padding:5px 7px}}
